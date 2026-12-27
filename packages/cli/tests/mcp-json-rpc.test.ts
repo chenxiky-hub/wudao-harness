@@ -133,9 +133,14 @@ describe("JsonRpcClient stderr diagnostics (139 B7)", () => {
   });
 
   it("a stderr line exceeding the cap kills the connection WITH the buffered tail merged into the error", async () => {
+    // maxLineBytes 1024 下，initialize 的应答（~145B）远小于帽——只有 stderr
+    // 那条无换行大行会触发 abort。此前用 tools/list（应答 4124B > 帽）时
+    // stdout/stderr 两条流谁先到取决于管道调度（macOS 上 stderr 先到 →
+    // stderr line exceeded；Linux CI 上 stdout 先到 → stdout line exceeded），
+    // 协作式竞争 flake：本地绿、CI 偶红。
     const c = makeClient({ env: { FAKE_STDERR_HUGE: "1" }, maxLineBytes: 1024 });
     let message = "";
-    await c.request("tools/list", {}).catch((err: Error) => { message = err.message; });
+    await c.request("initialize", { protocolVersion: "2025-06-18" }).catch((err: Error) => { message = err.message; });
     expect(message).toMatch(/stderr line exceeded/); // the kill behavior is unchanged
     expect(message).toContain("--- server stderr 尾 ---"); // …but the buffer rides along
     expect(message).toContain("STDERR-HUGE-PRIOR");

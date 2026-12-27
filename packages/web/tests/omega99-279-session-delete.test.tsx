@@ -142,9 +142,13 @@ async function openPicker(status: Record<string, unknown> = {}): Promise<AppHarn
   await act(async () => {
     (h.container.querySelector(".sb-search") as HTMLElement).click();
   });
+  // 固定且可区分的 mtime：picker 按 mtime-desc 排序，0001 必须排首位。
+  // 此前两行都用 Date.now()-5min 现算——跨毫秒边界时 0002 反而更新、排到
+  // 首行，Del 确认的就不是 0001（CI 偶发 flake）。
+  const base = Date.parse("2026-01-01T00:00:00.000Z");
   await replySessions(h, [
-    row({ id: "list-row-0001", name: "要删的会话" }),
-    row({ id: "list-row-0002", name: "留下的会话" }),
+    row({ id: "list-row-0001", name: "要删的会话", mtime: new Date(base + 60_000).toISOString() }),
+    row({ id: "list-row-0002", name: "留下的会话", mtime: new Date(base).toISOString() }),
   ]);
   expect(h.container.querySelector(".search-pop")).not.toBeNull();
   return h;
