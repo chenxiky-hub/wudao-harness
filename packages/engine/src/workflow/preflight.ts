@@ -51,9 +51,6 @@ export interface RoutePreflightInput {
   readonly selection?: ProviderSelection;
   /** The model the spawn would use; default = the resolved config's model. */
   readonly model?: string;
-  /** M62 §7: the ordered fallbackModel chain from settings — an unlisted
-   *  primary with a switchable fallback still routes. */
-  readonly fallbackModels?: readonly string[];
   /** Budget tokens remaining right now (admission-time snapshot). */
   readonly budgetRemaining: number;
   /** Budget total (display only in the refusal reason). */
@@ -79,9 +76,8 @@ export function routePreflight(input: RoutePreflightInput): RoutePreflightResult
   let provider: string | undefined;
   let resolvedOk = false;
   try {
-    // R3-T002：目录哨兵在此豁免——本函数自己的 model 检查 + fallback 链是
-    // 更细的守门（不可用主模型→拒绝或走链路由，M62 fix M2 语义），解析层
-    // 的哨兵若先抛会抢走链路由的机会。
+    // R3-T002：目录哨兵在此豁免——本函数自己的 model 检查是更细的守门
+    // （不可用主模型 → 拒绝），解析层的哨兵若先抛会抢走这条检查的机会。
     const resolved = providerPort().resolveProviderConfigResult(env, { ...(input.selection ?? {}), allowEnvModelMismatch: true }, credentials, input.providers);
     if (resolved.ok) {
       resolvedOk = true;
@@ -111,26 +107,18 @@ export function routePreflight(input: RoutePreflightInput): RoutePreflightResult
   });
 
   // 3) model in profile: only decidable when the route resolved.
-  //    M62 §7 (route preflight × fallbackModel): an unlisted primary is no
-  //    longer an automatic refusal when the configured fallback chain
-  //    contains at least one switchable model — the run CAN route (it will
-  //    fail over on the first model-class error). Refusal only when neither
-  //    the primary nor any fallback is in the profile set.
+  //    2026-12-27 provider 主权：回退链已退役——未编目模型不再被链「救」，
+  //    如实拒绝（用户选了哪个模型就只用哪个模型）。
   if (resolvedOk && model !== undefined && provider !== undefined) {
     const switchable = availableModels(env).filter((c) => c.provider === provider);
     const known = switchable.some((c) => c.model === model);
-    if (known) {
-      checks.push({ id: "model", ok: true, detail: `${model} is in the ${provider} profile set` });
-    } else {
-      const fallbackOk = (input.fallbackModels ?? []).find((m) => switchable.some((c) => c.model === m));
-      checks.push({
-        id: "model",
-        ok: fallbackOk !== undefined,
-        detail: fallbackOk !== undefined
-          ? `model "${model}" is not in the ${provider} profile set, but the fallback chain routes via "${fallbackOk}"`
-          : `model "${model}" is not in the ${provider} profile set (switchable: ${switchable.map((c) => c.model).join(", ")})`,
-      });
-    }
+    checks.push({
+      id: "model",
+      ok: known,
+      detail: known
+        ? `${model} is in the ${provider} profile set`
+        : `model "${model}" is not in the ${provider} profile set (switchable: ${switchable.map((c) => c.model).join(", ")})`,
+    });
   } else {
     checks.push({ id: "model", ok: true, detail: "not evaluated (provider unresolved)" });
   }

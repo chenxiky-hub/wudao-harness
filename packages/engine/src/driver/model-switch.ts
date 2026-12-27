@@ -222,8 +222,9 @@ export function buildModelSwitch(core: ModelSwitchCore): ModelSwitch {
     );
     // 2026-12-21 用户裁定（provider 主权）：显式 /provider 切换构建的配置
     // **不带回退链**——用户选的端点就是唯一端点，失败如实报错，绝不私下换
-    // 厂商/模型（一切未经用户授权的操作都是非法的）。settings 链只对 boot
-    // 默认配置生效（那是用户配置的授权面）。
+    // 厂商/模型（一切未经用户授权的操作都是非法的）。2026-12-27 扩至全域：
+    // settings 的 fallbackModel 链整体退役（见 misc-config 的
+    // fallbackModelRetiredNotice）——boot 默认配置也不再挂链。
     const sovereign: ProviderConfig = {
       ...rest,
       fallbackModels: undefined,

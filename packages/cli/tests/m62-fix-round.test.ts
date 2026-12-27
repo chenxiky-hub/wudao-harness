@@ -5,9 +5,8 @@
 //       real CLI binary against a local stub OpenAI endpoint: the request's
 //       tool list is the observable — no memory_write/memory_search tools ⇒
 //       no memory reads/writes are even possible.
-//   M2  the workflow run threads the settings' fallbackModel chain into the
-//       provider config AND both routePreflight calls — an unlisted primary
-//       with a switchable fallback now routes instead of refusing.
+//   M2  (2026-12-27 provider 主权重写) workflow 不再挂 settings 的 fallbackModel
+//       链；未编目主模型被 preflight 拒绝。
 //   M3  /config set local <k> <v> — the product writer for the local tier
 //       (first write auto-gitignores settings.local.json; escalation keys
 //       refused; the bare report stays read-only).
@@ -144,41 +143,29 @@ describe("M62 fix M1 — one-shot memoryEnabled:false → no memory store", () =
 });
 
 // ---------------------------------------------------------------------------
-// M2 — fallbackModel threaded into workflow runs.
+// M2 — fallbackModel 链退役（2026-12-27 provider 主权：不静默降级）。
+// 旧 M2 语义「未编目主模型 + 可切换 fallback 链 → 放行」已退役：未编目主模型
+// 一律在 admission 拒绝，workflow 配置不再挂链。
 // ---------------------------------------------------------------------------
 
-describe("M62 fix M2 — workflow run threads the fallbackModel chain", () => {
-  it("routePreflight: an unlisted primary + a switchable fallback routes (and without the chain it refuses)", () => {
-    // The whitespace-carrying WUDAO_MODEL is unlisted for the resolved
-    // provider (availableModels registers the TRIMMED name; the resolved
-    // config keeps the raw spelling) — the one env-only way a workflow
-    // primary sits outside the profile set.
+describe("2026-12-27 provider 主权 — workflow run 不挂 fallback 链", () => {
+  it("routePreflight: 未编目主模型一律拒绝（旧「链路由」语义退役）", () => {
     const env = { WUDAO_API_KEY: "k", WUDAO_MODEL: " not-a-real-model " };
-    const base = { env, budgetRemaining: 100_000, budgetTotal: 100_000 };
-    const without = routePreflight(base);
-    expect(without.ok).toBe(false);
-    expect(without.refusals.some((r) => r.includes("model:"))).toBe(true);
-    const withChain = routePreflight({ ...base, fallbackModels: ["deepseek-v4-flash"] });
-    expect(withChain.ok).toBe(true);
-    expect(withChain.checks.find((c) => c.id === "model")?.detail).toContain("deepseek-v4-flash");
+    const r = routePreflight({ env, budgetRemaining: 100_000, budgetTotal: 100_000 });
+    expect(r.ok).toBe(false);
+    expect(r.refusals.some((x) => x.includes("model:"))).toBe(true);
   });
 
-  it("workflowMain: a fallbackModel setting + an unlisted primary → admitted, and the engine's config carries the chain", async () => {
+  it("workflowMain: settings 里写着 fallbackModel 也不再挂链——未编目主模型被 preflight 拒绝", async () => {
     const ws = makeWs("wudao-m62-m2-");
     const envHome = mkdtempSync(join(tmpdir(), "wudao-m62-m2-home-"));
     try {
       writeFileSync(join(ws, ".wudao", "settings.json"), JSON.stringify({ fallbackModel: ["deepseek-v4-flash"] }), "utf8");
       writeFileSync(join(ws, "wf.js"), "const a = await task('say it');\nreturn a.ok;\n", "utf8");
       const seen: ProviderConfigLike[] = [];
-      const replies: AssistantMessage[] = [{ role: "assistant", content: "workflow-done" }];
-      let i = 0;
       const model: ModelClient = {
-        async generate(input: ModelInput): Promise<AssistantMessage> {
-          input.onUsage?.({ promptTokens: 10, cacheHitTokens: 0, cacheMissTokens: 10, completionTokens: 5 });
-          const r = replies[i];
-          i += 1;
-          if (!r) throw new Error("scripted responses exhausted");
-          return r;
+        async generate(): Promise<AssistantMessage> {
+          throw new Error("should not be called — admission must refuse");
         },
       };
       const out: string[] = [];
@@ -194,25 +181,15 @@ describe("M62 fix M2 — workflow run threads the fallbackModel chain", () => {
         buildModel: (config) => { seen.push(config); return model; },
         out: (s) => { out.push(s); },
       });
-      // Pre-fix this exited 1 with "preflight refused" (model: not in the
-      // profile set) — now the chain routes via the fallback.
-      expect(code).toBe(0);
-      expect(out.join("")).not.toContain("preflight refused");
-      expect(out.join("")).toContain("1/1 tasks ok"); // the task RAN (not merely admitted)
-      // The engine's model client got the DECORATED config (failover works).
-      expect(seen[0]?.fallbackModels).toEqual(["deepseek-v4-flash"]);
-      expect(seen[0]?.model).toBe(" not-a-real-model ");
+      expect(code).toBe(1);
+      expect(out.join("")).toContain("preflight refused");
+      expect(seen[0]?.fallbackModels).toBeUndefined();
     } finally {
       rmSync(ws, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       rmSync(envHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   }, 15000);
 });
-
-interface ProviderConfigLike {
-  readonly model?: string;
-  readonly fallbackModels?: readonly string[];
-}
 
 // ---------------------------------------------------------------------------
 // M3 — /config set local <key> <value> (the §3 first-write auto-gitignore's

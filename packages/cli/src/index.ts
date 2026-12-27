@@ -8,8 +8,6 @@ import { stdin, stdout } from "node:process";
 import { join, dirname, relative } from "node:path";
 import { runAgentLoop, createJsonlSessionStore, createTaskWallBudget, formatTaskContextMessage, createReadStateTable, createFileHistory, createAskUserTool, createRequestSecretTool, createSessionSecrets, applySummaryMarkers, repairOrphanedToolCalls, activeBranchLeafKey, resumeChain, compactionRetentionFor, newSessionId, cumulativeModifiedFiles, activeToolsOf, type AgentHooks, type AgentState, type AgentMessage, type AskUserOption, type PermissionDecision, type LoopEvent, type ModelClient, type Tool, sessionLeaseBoxFor } from "@wudao-org/core";
 import { createProvider, modelAcceptsImages, type ProviderConfig } from "@wudao-org/providers";
-import { readCredentialsFileSync } from "./credentials.js";
-import { createFallbackChainDecorator } from "./fallback-chain.js";
 import { createFileAttachmentStore, type ImageBlock } from "@wudao-org/core";
 // 夜移 035 (codex turn_timing): the one-shot run's phase recorder (debug tier).
 import { createTurnProfileRecorder } from "@wudao-org/core";
@@ -126,11 +124,11 @@ import {
   resolveAutoCompactSettings,
   resolveMemorySettings,
   resolveMcpEnabled,
-  parseFallbackChain,
   readDeferModeSetting,
   resolveLspEnabled,
   resolveTerminalEnabled,
   resolveDocSuiteEnabled,
+  fallbackModelRetiredNotice,
   loadPythonKernelSettings,
   // 125 项 1：预留感知触发线（dsh resolveCompactSpec 形）的旋钮 + 装配缝。
   compactionSettingsFromNode,
@@ -458,8 +456,8 @@ async function main(): Promise<void> {
   //   §6 tools.defer     → auto|on|off for the defer candidates;
   //   §7 memory*/mcp*    → the memory store's switch/dir, the MCP master
   //                        switch + timeouts;
-  //   §7 fallbackModel   → the ordered chain threaded into every provider
-  //                        config the frontends build below.
+  //   §7 fallbackModel   → RETIRED（provider 主权，2026-12-27）：不再挂回退链；
+  //                         settings 里还写着它 → 启动时警告一次并忽略。
   // All startup-only by design: a mid-session flip would shift prompt bytes
   // or tool-list bytes and break the provider prefix cache (restart to
   // apply changes).
@@ -531,8 +529,11 @@ async function main(): Promise<void> {
   const storedModelDefaults = await readStoredModelDefaults(await readGlobalSettings());
   const envWindowTokens = Number(process.env.WUDAO_CONTEXT_WINDOW ?? "200000") || 200000;
   const registryProfiles = loadEffectiveProfiles();
-  // M62 §7 + L81：回退链装饰器（裸名校验/provider/model 解析都在 fallback-chain.ts）。
-  const decorateConfig = createFallbackChainDecorator({ registryProfiles, credentials: readCredentialsFileSync(), parsed: parseFallbackChain(m62Effective, mcpWarn), warn: mcpWarn });
+  // 2026-12-27 provider 主权裁定（用户原话：「不允许降级，用户选了什么就用什么
+  // 的」）：settings 的 fallbackModel 回退链整体退役——主模型失败如实报错，绝不
+  // 私下换厂商/模型。旧 settings 里仍写着 fallbackModel → 警告一次并忽略。
+  const fallbackRetired = fallbackModelRetiredNotice(m62Effective);
+  if (fallbackRetired !== undefined) mcpWarn(fallbackRetired);
   const bootProviderRaw = (providerFlags.provider ?? process.env.WUDAO_PROVIDER ?? "").trim();
   const bootProvider = registryProfiles.has(bootProviderRaw) ? bootProviderRaw : "deepseek";
   const bootModel = process.env.WUDAO_MODEL?.trim() || process.env.OPENAI_MODEL?.trim()
@@ -692,8 +693,7 @@ async function main(): Promise<void> {
       return;
     }
     if (boot.notice !== undefined) process.stdout.write(`${boot.notice}\n`);
-    // M62 §7: the fallbackModel chain rides the config every frontend uses.
-    const decoratedConfig = decorateConfig(boot.config);
+    const decoratedConfig = boot.config;
     const sessionsDir = join(process.cwd(), ".wudao", "sessions");
     const store = createJsonlSessionStore(sessionsDir);
     const { sessionId, history, lastModel, forked, fresh } = await resolveSession(argv, store, sessionsDir);
@@ -856,7 +856,7 @@ async function main(): Promise<void> {
     try {
       const code = await mod.slackMain({
         argv: argv.slice(3),
-        config: decorateConfig(slackPlan.config),
+        config: slackPlan.config,
         workspaceRoot: process.cwd(),
         // §7: per-model window for the slack boot config.
         contextWindowTokens: sessionWindowFor(slackPlan.config),
@@ -950,13 +950,10 @@ async function main(): Promise<void> {
     const noTui = argv.includes("--no-tui");
     const isTty = stdin.isTTY === true && stdout.isTTY === true;
     if (!noTui && isTty) {
-      // M62 §7: the fallbackModel chain rides the config every frontend uses.
-      const decoratedConfig = decorateConfig(plan.config);
+      const decoratedConfig = plan.config;
       const sessionsDir = join(process.cwd(), ".wudao", "sessions");
       const store = createJsonlSessionStore(sessionsDir);
       const { sessionId, history, lastModel, forked } = await resolveSession(argv, store, sessionsDir);
-      // M63-C R1: ONE assignment, from the ADORNED config (the TUI runs
-      // decorateConfig(plan.config) — the raw plan config can diverge).
         // #48 (hermes#4 turn-lease slice): fail-fast — this process is about to
       // become the session's run-writer; a live foreign holder refuses the
       // boot outright (terminal `wudao --resume X` vs a desktop server on X).
@@ -1114,10 +1111,10 @@ async function main(): Promise<void> {
     const replSession = await resolveSession(argv, replStore, replSessionsDir);
     hookCommon.sessionId = replSession.sessionId;
     hookWorkspaceRoot.current = process.cwd(); // R6-P2: payloads build transcript_path against the entry's real root
-    hookCommon.effort = decorateConfig(plan.config).reasoningEffort;
+    hookCommon.effort = plan.config.reasoningEffort;
     // M28: same model-state recording as the one-shot/TUI paths.
     // M33 §3: record the resumed session's name once (same rule as the TUI).
-    await recordModelState(replStore, replSession.sessionId, decorateConfig(plan.config), replSession.lastModel);
+    await recordModelState(replStore, replSession.sessionId, plan.config, replSession.lastModel);
     if (replSession.history.length > 0) await ensureSessionName(replStore, replSession.sessionId);
     // M58 §C#7: record where this session runs (worktree filter data).
     await ensureWorkspaceRootEntry(replStore, replSession.sessionId, process.cwd());
@@ -1189,7 +1186,7 @@ async function main(): Promise<void> {
     // PB-2（探针基础设施弧）— REPL 的探针审计装配（设置 probe.auditFile 驱动；缺省零 IO 零输出）。
     await setupProbeAudit({ workspaceRoot: process.cwd() });
     // 借鉴弧 C1：长日志瘦身端口（缺省关）。
-    const replLogSlimming = await loadLogSlimmingPortsForBoot(decorateConfig(plan.config));
+    const replLogSlimming = await loadLogSlimmingPortsForBoot(plan.config);
     // 114：REPL 会话的 python kernel idle 窗（settings pythonKernel）。
     const replPythonKernel = await loadPythonKernelSettings(process.cwd());
     // 夜移 032 stage-2: the REPL session's net-change tracker — ONE instance
@@ -1207,7 +1204,7 @@ async function main(): Promise<void> {
     // §7: the REPL's per-model boot window (the tool set's defer gate and the
     // compaction trigger share it); the resolver rides along so /model and
     // /provider switches re-resolve at their turn boundaries.
-    const replWindowTokens = sessionWindowFor(decorateConfig(plan.config));
+    const replWindowTokens = sessionWindowFor(plan.config);
     // 125 项 2（codex get_context_remaining 形）：水位线查询工具的触发线晚绑盒
     // + boot 兜底（replEffortLiveBox 同款：buildTools 闭包读，runRepl 武装）。
     const replCompactionThresholdBox: {
@@ -1218,11 +1215,11 @@ async function main(): Promise<void> {
         readonly outputReserveTokens?: number;
       };
     } = {};
-    const replBootConfig = decorateConfig(plan.config);
+    const replBootConfig = plan.config;
     const replBootCompactionSettings = compactionSettingsFromNode(m62Effective["compaction"], mcpWarn);
     try {
       await runRepl({
-        config: decorateConfig(plan.config),
+        config: plan.config,
         workspaceRoot: process.cwd(),
         // P1-5: the trust gate's boot notice (stdout) + the live getter for
         // the REPL's permission settings watcher.
@@ -1381,7 +1378,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  await runReal(plan.prompt, decorateConfig(plan.config), argv, sandboxOpts, hooks, longTask, plugins, skills, planFlag, extensions, buildSidecar(plan.config), writeVerify, longOutput, webRuntime, webAllow, autoCompact, streamIdleOpts);
+  await runReal(plan.prompt, plan.config, argv, sandboxOpts, hooks, longTask, plugins, skills, planFlag, extensions, buildSidecar(plan.config), writeVerify, longOutput, webRuntime, webAllow, autoCompact, streamIdleOpts);
 }
 
 async function runReal(prompt: string, config: ProviderConfig, argv: string[], sandboxOpts: { sandbox: { image?: string } } | undefined, hooks: AgentHooks | undefined, longTask: LongTaskRuntime | undefined, plugins: readonly LoadedPlugin[], skills?: readonly LoadedSkill[], planMode = false, extensions: ExtensionRuntime | undefined = undefined, sidecar: Sidecar | undefined = undefined, writeVerify: WriteVerifyConfig | undefined = undefined, longOutput: LongOutputConfig | undefined = undefined, web: WebToolsRuntime | undefined = undefined, webAllowDomains: readonly string[] | undefined = undefined, autoCompactRuntime: { readonly enabled: boolean; readonly windowTokens: number } | undefined = undefined, streamIdle: { streamIdleSoftMs: number; streamIdleHardMs: number } | undefined = undefined): Promise<void> {

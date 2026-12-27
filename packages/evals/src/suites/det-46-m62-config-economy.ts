@@ -82,7 +82,7 @@ import {
   resolveAutoCompactSettings,
   resolveMemorySettings,
   resolveMcpEnabled,
-  parseFallbackModels,
+  fallbackModelRetiredNotice,
   readDeferModeSetting,
 } from "wudao-harness/misc-config";
 import {
@@ -211,9 +211,8 @@ interface Det46Evidence {
     readonly memoryJsonlDirect: string;
     readonly mcpOff: boolean;
     readonly mcpJunkDefault: boolean;
-    readonly fallbackParse: readonly string[];
-    readonly fallbackJunkEmpty: boolean;
-    readonly fallbackLayered: readonly string[];
+    readonly fallbackRetiredWarned: boolean;
+    readonly fallbackRetiredSilent: boolean;
     readonly excludesSkipped: boolean;
     readonly excludesKept: boolean;
     readonly deadPatternWarned: boolean;
@@ -897,9 +896,9 @@ export const det46Eval: EvalDefinition<string, Det46Evidence> = {
           mcpJunkDefault: resolveMcpEnabled({ mcpEnabled: "junk" }) === true,
           mcpTimeouts: parseMcpTimeouts({ connectMs: 5_000, requestMs: 60_000, shutdownMs: 3_000 }),
           mcpTimeoutsJunk: Object.keys(parseMcpTimeouts({ connectMs: "x", requestMs: -1, shutdownMs: 0 })).length === 0,
-          fallbackParse: parseFallbackModels({ fallbackModel: ["a", "", 3, "b"] }),
-          fallbackJunkEmpty: parseFallbackModels({ fallbackModel: "junk" }).length === 0,
-          fallbackLayered: parseFallbackModels(layered12.effective),
+          // 2026-12-27 provider 主权：fallbackModel 回退链退役——settings 里写着它 → 警告一次；没有 → 不告警。
+          fallbackRetiredWarned: fallbackModelRetiredNotice(layered12.effective) !== undefined,
+          fallbackRetiredSilent: fallbackModelRetiredNotice({}) === undefined,
           excludesSkipped: !ctx12.files.some((f) => f.displayPath === "AGENTS.md") && !ctx12.section.includes("WS12-AGENTS"),
           excludesKept: ctx12.files.some((f) => f.displayPath === "WUDAO.md") && ctx12.section.includes("WS12-ROOT body"),
           deadPatternWarned: ctx12.warnings.some((w) => w.includes("zzz-*.md") && w.includes("dead pattern")),
@@ -1048,10 +1047,8 @@ export const det46Eval: EvalDefinition<string, Det46Evidence> = {
     need(e.misc.mcpTimeouts.connectMs === 5_000 && e.misc.mcpTimeouts.requestMs === 60_000 && e.misc.mcpTimeouts.shutdownMs === 3_000,
       `misc: mcpTimeouts must parse the three positive-integer fields (got ${JSON.stringify(e.misc.mcpTimeouts)})`);
     need(e.misc.mcpTimeoutsJunk, "misc: mcpTimeouts must drop non-positive/non-number fields");
-    need(JSON.stringify(e.misc.fallbackParse) === JSON.stringify(["a", "b"]), `misc: fallbackModel parsing must drop junk entries (got ${JSON.stringify(e.misc.fallbackParse)})`);
-    need(e.misc.fallbackJunkEmpty, "misc: a non-array fallbackModel must be ignored");
-    need(JSON.stringify(e.misc.fallbackLayered) === JSON.stringify(["m-a", "m-proj", "m-b"]),
-      `misc: fallbackModel must merge across tiers (concat-dedup; got ${JSON.stringify(e.misc.fallbackLayered)})`);
+    need(e.misc.fallbackRetiredWarned, "misc: a settings fallbackModel must surface the retired notice (provider 主权: 不静默降级)");
+    need(e.misc.fallbackRetiredSilent, "misc: no fallbackModel setting must stay silent");
     need(e.misc.excludesSkipped, "misc: claudeMdExcludes must skip matching context files");
     need(e.misc.excludesKept, "misc: claudeMdExcludes must keep non-matching files");
     need(e.misc.deadPatternWarned, "misc: a claudeMdExcludes pattern matching nothing must lint as dead");

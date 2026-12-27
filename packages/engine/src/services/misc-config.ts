@@ -19,13 +19,12 @@
 //   agents.aimdMaxConcurrent — the subagent fan-out ceiling under the AIMD
 //                       gate (121 项 1; int 1..16; default = the kernel-policy
 //                       static cap 3 — zero behavior change by default).
-//   fallbackModel       ordered model chain — see providers' §7 seam.
+//   fallbackModel       RETIRED（provider 主权：不静默降级）——出现即警告并忽略
 //
 // All scalar across tiers (the layered merge resolves precedence; project
 // beats global, local beats project — §3).
 
 
-import type { ProviderConfig } from "../ports/provider-port.js";
 import { resolve } from "node:path";
 import {
   PYTHON_KERNEL_DEFAULT_IDLE_TIMEOUT_MS, DEFAULT_COMPACTION_THRESHOLD_RATIO, DEFAULT_COMPACTION_HEADROOM_TOKENS,
@@ -518,117 +517,15 @@ export function compactionThresholdFields(
 }
 
 // ---------------------------------------------------------------------------
-// fallbackModel (§7) — 有序回退链（2026-11-25 起支持跨供应商条目）。
-//
-// 两种条目形：
-//  - `provider/model`（含 "/"）：跨供应商腿——按那家自己的身份解析（凭据/网关/
-//    协议），由 CLI 用 resolveProviderConfigResult 解析成完整配置，挂进主配置的
-//    fallbackProviders，交给 dispatcher 组跨供应商链。
-//  - 裸模型名：同供应商换模型（历史语义，键序与解析结果不变）。裸名**不在该供应商
-//    的模型表里**时警告并丢弃——这正是真机 2026-11-25 事故的形状：用户把别家模型
-//    名写进了裸条目，同供应商链带主供应商的 key 把它们发去主供应商网关，每条都回
-//    `1211 模型不存在`，而真正的死因被最后一条 fallback 的错盖住。
+// fallbackModel — 已退役（provider 主权裁定，2026-12-27 用户原话：「不允许降级，
+// 用户选了什么就用什么的」）。settings 里的 fallbackModel 链**不再挂到任何
+// provider 配置上**：主模型失败就如实报错，绝不私下换厂商/模型。键仍被
+// settings 校验视为合法顶层键（不报「未知键」），但出现即警告一次「已忽略」。
 // ---------------------------------------------------------------------------
 
-export interface ParsedFallbackChain {
-  /** 同供应商换模型的裸名（按序；`provider/model` 条目不在此列）。 */
-  readonly models: readonly string[];
-  /** 跨供应商条目原文（`provider/model`，按序）。 */
-  readonly crossProvider: readonly string[];
-}
-
-/** 解析 settings 的 fallbackModel 数组为两种条目（L81）。坏形状告警并忽略；
- *  条目级校验（裸名是否在本供应商模型表、跨供应商条目能否解析）在拿到主配置
- *  的调用方做——那里才知道「本供应商是谁」。 */
-export function parseFallbackChain(
-  effective: Readonly<Record<string, unknown>> | undefined,
-  warn: (m: string) => void = () => {},
-): ParsedFallbackChain {
-  const raw = effective?.["fallbackModel"];
-  const empty: ParsedFallbackChain = { models: [], crossProvider: [] };
-  if (raw === undefined) return empty;
-  if (!Array.isArray(raw)) {
-    warn('⚠️ settings: "fallbackModel" must be an ordered array of model names; ignored');
-    return empty;
-  }
-  const models: string[] = [];
-  const crossProvider: string[] = [];
-  for (const item of raw) {
-    if (typeof item !== "string" || item.trim() === "") {
-      warn("⚠️ settings: fallbackModel entries must be non-empty strings; entry dropped");
-      continue;
-    }
-    const v = item.trim();
-    if (v.includes("/")) crossProvider.push(v);
-    else models.push(v);
-  }
-  return { models, crossProvider };
-}
-
-/** 历史面：同供应商换模型的裸名列表（`provider/model` 形的跨供应商条目不在
- *  此列——它们由主运行路径的 decorateConfig 解析成各家自己的配置；把别家模型
- *  名塞进同供应商链=真机 2026-11-25 的「1211 模型不存在」事故）。 */
-export function parseFallbackModels(
-  effective: Readonly<Record<string, unknown>> | undefined,
-  warn: (m: string) => void = () => {},
-): string[] {
-  return [...parseFallbackChain(effective, warn).models];
-}
-
-/** resolveFallbackChain 的外部事实（调用方注入——主运行路径传注册表/凭据解析）。 */
-export interface FallbackChainDeps {
-  /** 本供应商的模型表（空集=注册表没列模型——不校验裸名）。 */
-  readonly knownModels: ReadonlySet<string>;
-  /** 解析一条跨供应商腿：成功给完整配置；失败给原因字符串（警告丢弃）。 */
-  readonly resolveCross: (provider: string, model: string) => ProviderConfig | string;
-  readonly warn: (m: string) => void;
-  /** 进程级去重（同一坏条目只警告一次）。 */
-  readonly warned: Set<string>;
-}
-
-/** 按主配置解析回退链（L81，纯函数）：裸名不在本供应商模型表 → 警告并丢弃
- *  （真机事故形状：别家模型名被同供应商链带主供应商 key 发去主网关 → 1211）；
- *  `provider/model` → 交给 resolveCross 拿那家自己的配置（失败警告丢弃——
- *  不发必死请求）；同供应商写成 provider/model 等价裸名；与主模型同名/重复
- *  条目去重；次序照 settings。 */
-export function resolveFallbackChain(
-  primary: { readonly provider?: string; readonly model: string },
-  parsed: ParsedFallbackChain,
-  deps: FallbackChainDeps,
-): { readonly models: readonly string[]; readonly cross: readonly ProviderConfig[] } {
-  const providerId = primary.provider ?? "";
-  const models: string[] = [];
-  const pushModel = (m: string, bare: boolean): void => {
-    if (m === primary.model || models.includes(m)) return;
-    if (bare && deps.knownModels.size > 0 && !deps.knownModels.has(m)) {
-      const key = `${providerId}:${m}`;
-      if (!deps.warned.has(key)) {
-        deps.warned.add(key);
-        deps.warn(`⚠️ settings: fallbackModel "${m}" 不是 ${providerId} 的模型（裸名只在同一供应商内换模型；换厂商请写 provider/model）——已忽略`);
-      }
-      return;
-    }
-    models.push(m);
-  };
-  const cross: ProviderConfig[] = [];
-  for (const m of parsed.models) pushModel(m, true);
-  for (const entry of parsed.crossProvider) {
-    const slash = entry.indexOf("/");
-    const p = entry.slice(0, slash);
-    const m = entry.slice(slash + 1);
-    if (p === providerId) {
-      pushModel(m, false);
-      continue;
-    }
-    const r = deps.resolveCross(p, m);
-    if (typeof r === "string") {
-      if (!deps.warned.has(entry)) {
-        deps.warned.add(entry);
-        deps.warn(`⚠️ settings: fallbackModel "${entry}" 无法解析（${r}）——已忽略`);
-      }
-      continue;
-    }
-    cross.push(r);
-  }
-  return { models, cross };
+/** 2026-12-27 provider 主权：settings 仍带已退役的 fallbackModel → 返回警告文案
+ *  （无则 undefined）。调用方自行加警告前缀（mcpWarn 会加）。 */
+export function fallbackModelRetiredNotice(effective: Readonly<Record<string, unknown>> | undefined): string | undefined {
+  if (effective?.["fallbackModel"] === undefined) return undefined;
+  return "settings: fallbackModel 已退役（provider 主权：不静默降级，用户选了哪个模型就只用哪个模型）——已忽略；如遇失败请显式切换模型/供应商";
 }

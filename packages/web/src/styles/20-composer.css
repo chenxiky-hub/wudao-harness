@@ -864,8 +864,9 @@ textarea.wudao-input:focus { border-color: var(--hair-3); }
 .pop .menu.composer-more .lang-head:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
 
 /* 2026-12-27 subagent-view — 底部子代理 tab 条（A 方案：输入框上方）。 */
-.subagent-tabs { max-width: calc(var(--content-max) + var(--sp-8)); width: 100%; margin: 0 auto var(--sp-1); display: flex; align-items: center; gap: var(--sp-1); overflow-x: auto; scrollbar-width: none; }
-.subagent-tabs::-webkit-scrollbar { width: 0; display: none; }
+.subagent-tabs { max-width: calc(var(--content-max) + var(--sp-8)); width: 100%; margin: var(--sp-3) auto var(--sp-1); display: flex; align-items: center; gap: var(--sp-1); }
+.subagent-tabs-list { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.subagent-tabs-list::-webkit-scrollbar { width: 0; display: none; }
 .subagent-tab { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--ctl-h); padding: 0 var(--sp-2); border: 1px solid var(--hair-1); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-2); font-size: var(--fs-ui); }
 .subagent-tab.on { background: var(--accent-weak); color: var(--accent); border-color: var(--accent); font-weight: var(--fw-strong); }
 .subagent-tab.ended { opacity: .55; }
@@ -882,3 +883,17 @@ textarea.wudao-input:focus { border-color: var(--hair-3); }
 .subagent-head .meta { color: var(--text-3); font-size: var(--fs-caption); }
 .subagent-back { margin-left: auto; border: 0; background: none; color: var(--text-2); font-size: var(--fs-caption); cursor: pointer; }
 .subagent-back:hover { color: var(--text-1); }
+/* 2026-12-27 用户反馈 ①：tab 条离会话流太贴近——上边距 sp-1→sp-3（下方到
+   输入框的距离保持不变：仍 sp-1）。
+   ②：subagent 很多时（如 100 个）不再横向铺一条长滚动带——SubagentTabs 的
+   splitSubagentTabs 只直出 SUBAGENT_TAB_CAP 个（running 与选中优先保），
+   其余收进「更多 N」按钮 + 固定定位浮层菜单。浮层复用 .menu 家族（圆角/
+   玻璃底/投影全继承，本类不重复声明半径以免触动 119 圆角 census）。 */
+.subagent-more { flex: none; display: inline-flex; align-items: center; height: var(--ctl-h); padding: 0 var(--sp-2); border: 1px solid var(--hair-1); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-2); font-size: var(--fs-ui); cursor: pointer; }
+.subagent-more:hover { border-color: var(--hair-2); color: var(--text-1); }
+.subagent-more-menu { position: fixed; z-index: var(--z-ctx-menu); display: flex; flex-direction: column; gap: var(--sp-1); min-width: 200px; max-width: 320px; max-height: min(320px, 60vh); overflow-y: auto; overscroll-behavior: contain; }
+.subagent-more-row { display: flex; align-items: center; gap: var(--sp-1); }
+.subagent-more-item { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: var(--sp-1); }
+.subagent-more-item .subagent-id, .subagent-more-item .subagent-role { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subagent-more-item.on { background: var(--accent-weak); color: var(--accent); }
+.subagent-more-item.ended { opacity: .55; }

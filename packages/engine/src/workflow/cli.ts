@@ -15,8 +15,6 @@ import { extname } from "node:path";
 import type { ModelClient, PermissionDecision } from "@wudao-org/core";
 
 import { credentialMaterialPath, decidePermission, decideRichPermission, modeFromArgv } from "../services/permission.js";
-import { loadLayeredSettings } from "../services/settings-layer.js";
-import { parseFallbackModels } from "../services/misc-config.js";
 import { parseWorkflow } from "./schema.js";
 import {
   journalFilePath,
@@ -364,11 +362,8 @@ async function runMeaCommand(
     out("No API key found. Set WUDAO_API_KEY (or OPENAI_API_KEY), optionally WUDAO_BASE_URL / WUDAO_MODEL, then rerun.\n");
     return 1;
   }
-  const settingsWarn = (m: string): void => { process.stderr.write(`${m}\n`); };
-  const layered = await loadLayeredSettings(cwd, settingsWarn, env);
-  const fallbackChain = parseFallbackModels(layered.effective, settingsWarn);
-  const routeConfig = fallbackChain.length > 0 ? { ...config, fallbackModels: fallbackChain } : config;
-  const model = (deps.buildModel ?? providerPort().createProvider)(routeConfig);
+  // 2026-12-27 provider 主权：settings 的 fallbackModel 回退链已退役——不挂链。
+  const model = (deps.buildModel ?? providerPort().createProvider)(config);
 
   // §3.6 role-model routing: the auditor rides the cheapest matrix model when
   // one exists (the /goal machinery); the manager stays on the run model.
@@ -385,13 +380,13 @@ async function runMeaCommand(
   }
 
   // M56 §5 route preflight — same admission contract as the run path.
-  const admission = routePreflight({ env, model: config.model, budgetRemaining: budgetTokens, budgetTotal, fallbackModels: fallbackChain, providers: profiles });
+  const admission = routePreflight({ env, model: config.model, budgetRemaining: budgetTokens, budgetTotal, providers: profiles });
   if (!admission.ok) {
     out(`preflight refused (no task admitted):\n${admission.refusals.map((r) => `  - ${r}`).join("\n")}\n`);
     return 1;
   }
   const preflightGate = (): string | undefined => {
-    const r = routePreflight({ env, model: config.model, budgetRemaining: budgetTokens, budgetTotal, fallbackModels: fallbackChain, providers: profiles });
+    const r = routePreflight({ env, model: config.model, budgetRemaining: budgetTokens, budgetTotal, providers: profiles });
     return r.ok ? undefined : r.refusals.join("; ");
   };
 
@@ -514,16 +509,8 @@ export async function workflowMain(argv: readonly string[], deps: WorkflowCliDep
     out("No API key found. Set WUDAO_API_KEY (or OPENAI_API_KEY), optionally WUDAO_BASE_URL / WUDAO_MODEL, then rerun.\n");
     return 1;
   }
-  // M62 §7 fix (review M2): thread the settings' fallbackModel chain into the
-  // workflow run — the workflow path builds its own provider config from env
-  // (it never sees main()'s decorateConfig), so without this an unlisted
-  // primary is refused at preflight AND the engine's model client cannot fail
-  // over. Same decoration index.ts applies to every other frontend.
-  const settingsWarn = (m: string): void => { process.stderr.write(`${m}\n`); };
-  const layered = await loadLayeredSettings(cwd, settingsWarn, env);
-  const fallbackChain = parseFallbackModels(layered.effective, settingsWarn);
-  const routeConfig = fallbackChain.length > 0 ? { ...config, fallbackModels: fallbackChain } : config;
-  const model = (deps.buildModel ?? providerPort().createProvider)(routeConfig);
+  // 2026-12-27 provider 主权：settings 的 fallbackModel 回退链已退役——不挂链。
+  const model = (deps.buildModel ?? providerPort().createProvider)(config);
 
   const runId = parsed.resumeId ?? newRunId(now());
   const path = journalFilePath(cwd, runId);
@@ -535,13 +522,13 @@ export async function workflowMain(argv: readonly string[], deps: WorkflowCliDep
   // budget-at-spawn stays the engine's fatal assertCanSpend. Local checks
   // only — no model call, no network probe.
   const budgetTotal = parsed.budgetTokens ?? DEFAULT_BUDGET_TOKENS;
-  const admission = routePreflight({ env, model: config.model, budgetRemaining: budgetTotal, budgetTotal, fallbackModels: fallbackChain, providers: profiles });
+  const admission = routePreflight({ env, model: config.model, budgetRemaining: budgetTotal, budgetTotal, providers: profiles });
   if (!admission.ok) {
     out(`preflight refused (no task admitted):\n${admission.refusals.map((r) => `  - ${r}`).join("\n")}\n`);
     return 1;
   }
   const preflightGate = (): string | undefined => {
-    const r = routePreflight({ env, model: config.model, budgetRemaining: budgetTotal, budgetTotal, fallbackModels: fallbackChain, providers: profiles });
+    const r = routePreflight({ env, model: config.model, budgetRemaining: budgetTotal, budgetTotal, providers: profiles });
     return r.ok ? undefined : r.refusals.join("; ");
   };
 

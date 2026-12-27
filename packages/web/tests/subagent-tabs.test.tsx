@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { SubagentTabs, SUBAGENT_TAB_TTL_MS, visibleSubagents } from "../src/components/SubagentTabs.js";
+import { SubagentTabs, SUBAGENT_TAB_CAP, SUBAGENT_TAB_TTL_MS, splitSubagentTabs, visibleSubagents } from "../src/components/SubagentTabs.js";
 import { useSubagentView } from "../src/use-subagent-view.js";
 import { ChatColumn } from "../src/components/ChatColumn.js";
 import type { ComposerImageDraft } from "../src/attachments.js";
@@ -78,6 +78,36 @@ describe("SubagentTabs", () => {
     expect(visibleSubagents([done], null, 1000 + 10)).toHaveLength(1);
     expect(visibleSubagents([done], null, 1000 + SUBAGENT_TAB_TTL_MS + 1)).toHaveLength(0);
     expect(visibleSubagents([done], "bg-2", 1000 + SUBAGENT_TAB_TTL_MS + 1)).toHaveLength(1);
+  });
+
+  // 2026-12-27 用户反馈 ②：subagent 很多（如 100 个）时不再铺一条长滚动带——
+  // 直接展示上限 SUBAGENT_TAB_CAP，其余收进「更多 N」浮层。
+  it("100 个子代理：tab 条只直出上限个 + 一个「更多 N」按钮（不是 100 个 tab）", () => {
+    const many = Array.from({ length: 100 }, (_, i) => sub({ id: `bg-${i + 1}`, status: "running" }));
+    const c = mount(<SubagentTabs subs={many} selected={null} onSelect={() => {}} onClose={() => {}} now={() => 1000} />);
+    expect(c.querySelectorAll("[data-subagent-tab]").length).toBe(SUBAGENT_TAB_CAP);
+    const more = c.querySelector("[data-subagent-more]") as HTMLButtonElement;
+    expect(more).not.toBeNull();
+    expect(more.textContent).toContain(`更多 ${100 - SUBAGENT_TAB_CAP}`);
+    // 点开「更多」→ 浮层菜单列出被折叠的子代理，点选回调 onSelect。
+    const onSelect = vi.fn();
+    const c2 = mount(<SubagentTabs subs={many} selected={null} onSelect={onSelect} onClose={() => {}} now={() => 1000} />);
+    act(() => { (c2.querySelector("[data-subagent-more]") as HTMLButtonElement).click(); });
+    const items = [...c2.querySelectorAll("[data-subagent-more-item]")];
+    expect(items.length).toBe(100 - SUBAGENT_TAB_CAP);
+    act(() => { (items[0] as HTMLButtonElement).click(); });
+    expect(onSelect).toHaveBeenCalledWith(items[0]!.getAttribute("data-subagent-more-item"));
+  });
+  it("splitSubagentTabs 纯函数：≤cap 原样；>cap 优先保 running 与当前选中", () => {
+    const few = [sub({ id: "bg-1" }), sub({ id: "bg-2", status: "done", settledAt: 2000 })];
+    expect(splitSubagentTabs(few, null).hidden).toEqual([]);
+    const many = Array.from({ length: 12 }, (_, i) => sub({ id: `bg-${i + 1}`, status: "done", settledAt: 2000 }));
+    many[10] = sub({ id: "bg-11", status: "running" });
+    const split = splitSubagentTabs(many, "bg-12");
+    expect(split.shown.length).toBe(SUBAGENT_TAB_CAP);
+    expect(split.shown.some((s) => s.id === "bg-11")).toBe(true); // running 保
+    expect(split.shown.some((s) => s.id === "bg-12")).toBe(true); // 选中保
+    expect(split.hidden.length).toBe(12 - SUBAGENT_TAB_CAP);
   });
 });
 

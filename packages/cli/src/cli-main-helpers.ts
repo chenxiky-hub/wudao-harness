@@ -123,7 +123,6 @@ import {
   resolveAutoCompactSettings,
   resolveMemorySettings,
   resolveMcpEnabled,
-  parseFallbackModels,
   readDeferModeSetting,
   resolveLspEnabled,
   resolveTerminalEnabled,
