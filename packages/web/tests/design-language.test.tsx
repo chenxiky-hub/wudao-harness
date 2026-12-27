@@ -102,6 +102,10 @@ describe("墨玉 §A2 —— 青玉配给", () => {
     // 环弧走 stroke 不计配额正则），配额位由 .sb-unread/.sb-await 的字节
     // 冗余合并让渡（50-ide，弧 T5 同款交易——两规则体逐字节相等，零视觉
     // 变化）。
+    // 2026-12-27 subagent-view：子代理运行态色点（.subagent-dot.running）入册，
+    // 配额位由 .approval .allow 与 .permission-card .btnrow button.wudao.primary
+    // 的字节冗余合并让渡（30-activity，两规则声明全同零视觉变化）——总数仍
+    // ≤12，不扩门。
     const solid = stylesCode.match(/background: var\(--accent\);/g) ?? [];
     expect(solid.length).toBeLessThanOrEqual(12);
     // 禁用形态：聚焦环带 accent（旧 composer 环的真身）。

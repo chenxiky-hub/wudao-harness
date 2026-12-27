@@ -475,6 +475,39 @@ describe("provider-registry ops over the protocol (provider management §5)", ()
     ]);
   });
 
+  it("settingsListModels 草稿路径（2026-12-26）：baseUrl/wire/keyless 透传，provider 可空；baseUrl 非 http(s) 拒", async () => {
+    const seen: { provider: unknown; opts: unknown }[] = [];
+    const driver = {
+      ...baseDriver(),
+      settingsListModels: async (provider: string, opts?: Record<string, unknown>) => {
+        seen.push({ provider, opts });
+        return { ok: true, models: [{ name: "m-draft" }] };
+      },
+    };
+    const server = await createUiServer({ driver, token: "t" });
+    servers.push(server);
+    const draft = await opRoundTrip(server.port, "t", {
+      op: "settingsListModels",
+      baseUrl: "https://draft.example.com/v1",
+      key: "sk-draft",
+      wire: "anthropic",
+      keyless: false,
+    });
+    expect(draft.ok).toEqual({ ok: true, models: [{ name: "m-draft" }] });
+    expect(seen[0]).toEqual({
+      provider: "",
+      opts: { key: "sk-draft", baseUrl: "https://draft.example.com/v1", wire: "anthropic", keyless: false },
+    });
+    const badBase = await opRoundTrip(server.port, "t", { op: "settingsListModels", baseUrl: "ftp://x" });
+    expect(badBase.err).toMatch(/http/);
+    const badBaseType = await opRoundTrip(server.port, "t", { op: "settingsListModels", baseUrl: 7 });
+    expect(badBaseType.err).toMatch(/baseUrl/);
+    const badWire = await opRoundTrip(server.port, "t", { op: "settingsListModels", baseUrl: "https://x", wire: 7 });
+    expect(badWire.err).toMatch(/wire/);
+    const badKeyless = await opRoundTrip(server.port, "t", { op: "settingsListModels", baseUrl: "https://x", keyless: "yes" });
+    expect(badKeyless.err).toMatch(/keyless/);
+  });
+
   it("payload validation: blank id / non-object config / non-string key error without touching the handler", async () => {
     let called = 0;
     const bump = async (): Promise<unknown> => {

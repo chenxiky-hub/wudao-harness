@@ -349,6 +349,9 @@ describe("119 ③ — the radius census (one scale, every consumer classified)",
       ".plugin-entry",
       ".pre",
       ".provider-detail",
+      // 2026-12-26 供应商编辑页重做：候选项面板（整页宽度内展开）入 md 档
+      // （.model-pull-menu 的继任者——同一内容区面，radius-md）。
+      ".provider-detail .model-pull-panel",
       ".recap-banner",
       ".recovery-banner",
       ".revert-warn",
@@ -358,6 +361,8 @@ describe("119 ③ — the radius census (one scale, every consumer classified)",
       ".segctl",
       ".sideqa",
       ".simple-error",
+      // 2026-12-27 subagent-view：子代理视图头（id + 角色·描述 + 返回钮）的卡面。
+      ".subagent-head",
       // 用户裁定 12-18 方案 B（通栏浅灰底行）：圆角随形态迁档——组容器
       // 退役 md（无底无框无影，纯纵列容器），行 .sys-note 归 sm 档
       //（6-8 档的令牌位，用户裁定；见 sm 档 spot 不变量）。
@@ -392,6 +397,8 @@ describe("119 ③ — the radius census (one scale, every consumer classified)",
       ".filetree .tree-spin",
       ".jump-bottom",
       ".segctl-dot",
+      // 2026-12-27 subagent-view：子代理 tab 状态点（running/done/failed 三态色点）。
+      ".subagent-dot",
       // 12-18 回合总结卡 v5a：清单 8px 色点（v4a 绿钩圆随 v5a 粗环退役）。
       ".tsum-sw",
       "input.wudao-switch::before",

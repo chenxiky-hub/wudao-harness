@@ -657,12 +657,14 @@ describe("m64c-fix-2: team runtime identity across spawns in one run", () => {
       // wait for each ask to clear before looking for the next one so a
       // stale frame can't double-fire.
       for (let i = 0; i < 2; i++) {
-        await until(() => (inst.lastFrame() ?? "").includes("允许 task？"), `task permission prompt #${i + 1}`, 20000);
+        // 2026-12-27 subagent-view Task 7：summarizeToolCall("task") 现返回
+        // description —— 权限问句从「允许 task？」变为「允许 task：<desc>？」。
+        await until(() => (inst.lastFrame() ?? "").includes("允许 task："), `task permission prompt #${i + 1}`, 20000);
         // M45: yield a tick — the prompt's input handler mounts after the
         // started-event hop (a y written on the first frame is swallowed).
         await wait();
         inst.stdin.write("y");
-        await until(() => !(inst.lastFrame() ?? "").includes("允许 task？"), `permission #${i + 1} resolves`, 20000);
+        await until(() => !(inst.lastFrame() ?? "").includes("允许 task："), `permission #${i + 1} resolves`, 20000);
       }
       await until(() => (inst.lastFrame() ?? "").includes("SPAWNED-BOTH-DONE"), "main run finishes", 20000);
       // The panel reads the `team` state. With the closure bug, bob's spawn ran

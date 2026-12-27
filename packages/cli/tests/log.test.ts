@@ -31,6 +31,7 @@ describe("summarizeToolCall", () => {
   it("write_file -> path", () => { expect(summarizeToolCall("write_file", { path: "a.ts" })).toBe("a.ts"); });
   it("glob -> pattern", () => { expect(summarizeToolCall("glob", { pattern: "**/*.ts" })).toBe("**/*.ts"); });
   it("unknown -> empty", () => { expect(summarizeToolCall("zzz", { x: 1 })).toBe(""); });
+  it("task -> description", () => { expect(summarizeToolCall("task", { description: "调研登录" })).toBe("调研登录"); });
 });
 describe("truncate", () => {
   it("collapses whitespace and truncates with ellipsis", () => {

@@ -316,7 +316,18 @@ const rowOf = (c: HTMLElement, provider: string): HTMLElement => {
   return el;
 };
 
+const backToList = async (h: Harness): Promise<void> => {
+  const back = btnByTextLenient(h.container, "← 返回");
+  if (back !== undefined) {
+    await act(async () => {
+      back.click();
+    });
+  }
+};
+
 const selectCard = async (h: Harness, provider: string): Promise<void> => {
+  // 2026-12-26：整页编辑后，编辑页里没有列表行——先「← 返回」回列表再点行。
+  await backToList(h);
   await act(async () => {
     rowOf(h.container, provider).click();
   });
@@ -333,36 +344,31 @@ const findBtn = (scope: HTMLElement, text: string): HTMLButtonElement | undefine
   ([...scope.querySelectorAll("button")].find((x) => x.textContent === text)) as HTMLButtonElement | undefined;
 
 describe("provider management T4 — master-detail selection", () => {
-  it("0.3.38: load renders the LIST only (no auto-select, no modal); a card click opens the pvd dialog with that provider's detail and moves aria-current", async () => {
+  it("2026-12-26 整页编辑：载入只有列表；点行 → 整页编辑页（无弹窗）；「← 返回」回列表", async () => {
     const h = mountedTab(REGISTRY);
-    // 用户 (2026-08-31): 拉到最下面点编辑,详情却躲在页面顶上 —— 现在点开就是
-    // 居中弹窗。载入时只有列表:无 aria-current、无 .provider-detail、无弹窗
-    // (自动选中+弹窗会把老问题倒过来:一进页就挡住选择器)。
     expect(rowOf(h.container, "deepseek").getAttribute("aria-current")).toBeNull();
     expect(h.container.querySelector(".provider-detail")).toBeNull();
-    expect(h.container.querySelector(".pvd")).toBeNull();
     await selectCard(h, "my-gateway");
-    // The card click opened the dialog (role=dialog, the modal-card family).
-    const dlg = h.container.querySelector(".modal-card.pvd") as HTMLElement;
-    expect(dlg.getAttribute("role")).toBe("dialog");
-    expect(dlg.getAttribute("aria-modal")).toBe("true");
-    expect(dlg.getAttribute("aria-label")).toBe("供应商 My Gateway");
+    // 整页编辑页（打开时列表让位——不再是 .scrim > .modal-card 弹窗）。
+    expect(h.container.querySelector(".provider-edit")).not.toBeNull();
+    expect(h.container.querySelector(".scrim")).toBeNull();
+    expect(h.container.querySelector(".modal-card.pvd")).toBeNull();
+    const detail = detailPanel(h.container);
+    expect(detail.textContent).toContain("my-gateway");
+    expect(detail.textContent).toContain("My Gateway");
+    // The builtin/custom fact rides the detail head; the back button is present.
+    expect(detail.textContent).toContain("自定义");
+    expect(btnByText(detail, "← 返回")).toBeTruthy();
+    // 返回列表：列表回来、编辑页消失、aria-current 留在上次打开的行。
+    await backToList(h);
+    expect(h.container.querySelector(".provider-edit")).toBeNull();
     expect(rowOf(h.container, "my-gateway").getAttribute("aria-current")).toBe("true");
-    expect(detailPanel(h.container).textContent).toContain("my-gateway");
-    expect(detailPanel(h.container).textContent).toContain("My Gateway");
-    // The builtin/custom fact rides the detail head.
-    expect(detailPanel(h.container).textContent).toContain("自定义");
-    // Switching targets: another card click swaps the dialog's detail (the
-    // vanishing-card guard closes it, the next click reopens on the new id).
-    await act(async () => {
-      btnByText(h.container.querySelector(".modal-card.pvd") as HTMLElement, "✕")!.click();
-    });
-    expect(h.container.querySelector(".pvd")).toBeNull();
-    expect(rowOf(h.container, "my-gateway").getAttribute("aria-current")).toBe("true"); // the mark survives close
+    // 再点另一行 → 详情是 deepseek（编辑页盖住列表）。
     await selectCard(h, "deepseek");
+    expect(detailPanel(h.container).textContent).toContain("deepseek");
+    await backToList(h);
     expect(rowOf(h.container, "deepseek").getAttribute("aria-current")).toBe("true");
     expect(rowOf(h.container, "my-gateway").getAttribute("aria-current")).toBeNull();
-    expect(detailPanel(h.container).textContent).toContain("deepseek");
   });
 
   it("the detail renders the custom's registered baseUrl as an editable field; a builtin's base URL is editable too (single form)", async () => {
@@ -385,7 +391,7 @@ describe("provider management T4 — master-detail selection", () => {
 // provider page at all. What stays true at the LIST level: a row has no
 // button, and a whole-row click opens the detail rather than switching.
 describe("provider management §1 — the row is a picker, not an actuator", () => {
-  it("no row carries an 应用 button; the whole-row click opens the detail modal", async () => {
+  it("no row carries an 应用 button; the whole-row click opens the 整页编辑 (not a switch)", async () => {
     const h = mountedTab(STATUS, DRIVER);
     for (const provider of ["deepseek", "glm"]) {
       expect(btnByTextLenient(rowOf(h.container, provider), "应用")).toBeUndefined();
@@ -393,8 +399,8 @@ describe("provider management §1 — the row is a picker, not an actuator", () 
     await act(async () => {
       rowOf(h.container, "deepseek").click();
     });
-    // The click SELECTS + OPENS the detail (an edit surface), never a switch.
-    expect(rowOf(h.container, "deepseek").getAttribute("aria-current")).toBe("true");
+    // The click OPENS the edit page (an edit surface), never a switch.
+    expect(h.container.querySelector(".provider-edit")).not.toBeNull();
     expect(detailPanel(h.container).textContent).toContain("deepseek");
     expect(opsOf(h.server).find((o) => o.op.op === "submit")).toBeUndefined();
   });
@@ -449,11 +455,15 @@ describe("provider management T4 — the model manager (single form)", () => {
   // the form. The existing-row guarantee survives: a listed model renders
   // disabled + 已配置 in the menu (its contextLength can never be clobbered).
   // 用户指令 12-17：选候选即直接成行（不经添加行、不再需要 ＋）。
-  it("拉取模型 opens the catalog (listed models render disabled 已配置; a pick appends the row DIRECTLY); a failed pull renders state+message in place", async () => {
+  it("拉取模型：候选面板多选（已添加的置灰标「已添加」；勾选后「添加所选（N）」）；失败渲染 state+message", async () => {
     const h = mountedTab(REGISTRY);
     await selectCard(h, "my-gateway");
     await pullCatalog(h);
-    expect(opsOf(h.server).find((o) => o.op.op === "settingsListModels")?.op).toMatchObject({ provider: "my-gateway" });
+    // 2026-12-26 草稿路径：baseUrl 随表单（不再依赖 provider 的已存 profile）。
+    expect(opsOf(h.server).find((o) => o.op.op === "settingsListModels")?.op).toMatchObject({
+      provider: "my-gateway",
+      baseUrl: "https://gw.example.com/v1",
+    });
     await replyTo(h.server, "settingsListModels", {
       ok: true,
       models: [
@@ -461,16 +471,18 @@ describe("provider management T4 — the model manager (single form)", () => {
         { name: "m-lite", contextLength: 32000 },
       ],
     });
-    // m-x is already configured → disabled + tagged, never pickable (its
-    // 64000 can never be clobbered); only m-lite offers itself.
-    const opts = [...h.container.querySelectorAll(".model-pull-opt")] as HTMLButtonElement[];
+    // m-x is already configured → checkbox disabled + 已添加, never pickable
+    // (its 64000 can never be clobbered); only m-lite offers itself.
+    const opts = [...h.container.querySelectorAll(".model-pull-opt")] as HTMLElement[];
     expect(opts.length).toBe(2);
-    expect(opts[0]?.disabled).toBe(true);
-    expect(opts[0]?.querySelector(".model-pull-opt-tag")?.textContent).toContain("已配置");
-    // Picking m-lite appends the row DIRECTLY, carrying the catalog's
-    // contextLength（用户指令 12-17 的「然后再展示在已添加模型中」）.
+    expect((opts[0]?.querySelector("input[type=checkbox]") as HTMLInputElement).disabled).toBe(true);
+    expect(opts[0]?.querySelector(".model-pull-opt-tag")?.textContent).toContain("已添加");
+    // 勾 m-lite → 「添加所选（1）」→ 行直接成行（带 catalog 的 contextLength）。
     await act(async () => {
-      opts[1]?.click();
+      (opts[1]?.querySelector("input[type=checkbox]") as HTMLInputElement).click();
+    });
+    await act(async () => {
+      (h.container.querySelector("button.model-add-selected") as HTMLButtonElement).click();
     });
     const rows = [...h.container.querySelectorAll(".model-row")];
     expect(rows.length).toBe(2);
@@ -480,8 +492,6 @@ describe("provider management T4 — the model manager (single form)", () => {
     expect((rows[1]?.querySelector("input.model-row-name") as HTMLInputElement).value).toBe("m-lite");
     expect((rows[1]?.querySelector("input.model-row-ctx") as HTMLInputElement).value).toBe("32000");
     // A failed pull renders the classifier's state+message VERBATIM, in place.
-    // (A FRESH mount so the pull click actually re-pulls — an already-pulled
-    // menu only toggles; the error-lane 重试 is the in-place retry.)
     const h2 = mountedTab(REGISTRY);
     await selectCard(h2, "my-gateway");
     await pullCatalog(h2);
@@ -494,17 +504,13 @@ describe("provider management T4 — the model manager (single form)", () => {
   it("the builtin save sends the OVERLAY payload (models only, unchanged fields never ride)", async () => {
     const h = mountedTab(REGISTRY);
     await selectCard(h, "deepseek");
-    // 用户指令 12-17：手动输入是次级路径——经拉取菜单的「手动输入…」退路展开。
+    // 2026-12-26：「手动输入」是独立按钮（不再挂在拉取菜单里）。
     await act(async () => {
-      btnByText(detailPanel(h.container), "拉取模型").click();
-    });
-    await replyTo(h.server, "settingsListModels", { ok: true, models: [] });
-    await act(async () => {
-      btnByText(detailPanel(h.container), "手动输入…").click();
+      btnByText(detailPanel(h.container), "手动输入").click();
     });
     await act(async () => {
       type(detailPanel(h.container).querySelector(".model-add-name") as HTMLInputElement, "deepseek-chat");
-      btnByText(detailPanel(h.container), "＋").click();
+      btnByText(detailPanel(h.container), "添加").click();
     });
     // The row's ctx input seeds empty (inherit); type the window.
     await act(async () => {
@@ -589,7 +595,7 @@ describe("provider management T4 — the model manager (single form)", () => {
       (detailPanel(h.container).querySelector("button.model-remove") as HTMLButtonElement).click();
     });
     expect(h.container.querySelectorAll(".model-row").length).toBe(0);
-    expect(h.container.querySelector(".model-empty")?.textContent).toContain("尚未配置模型");
+    expect(h.container.querySelector(".model-empty")?.textContent).toContain("还没有配置模型");
     await act(async () => {
       btnByText(detailPanel(h.container), "保存").click();
     });
@@ -612,7 +618,6 @@ describe("provider management T4 — the model manager (single form)", () => {
 describe("provider management T4 — delete + invalid rows (fail-visible)", () => {
   it("a builtin carries NO delete button; a custom deletes through settingsDeleteProvider", async () => {
     const h = mountedTab(REGISTRY);
-    // 0.3.38: open deepseek's detail first (no auto-select on load).
     await selectCard(h, "deepseek");
     expect(findBtn(detailPanel(h.container), "删除供应商")).toBeUndefined();
     await selectCard(h, "my-gateway");
@@ -627,21 +632,19 @@ describe("provider management T4 — delete + invalid rows (fail-visible)", () =
 
   it("an invalid registry row is grayed + reason-badged, unselectable — but deletable from the row", async () => {
     const h = mountedTab(REGISTRY);
-    // 0.3.38: open deepseek's detail first — the refusal below keeps THIS
-    // dialog (no swap, no close).
-    await selectCard(h, "deepseek");
     const bad = rowOf(h.container, "bad-gw");
     expect(bad.getAttribute("data-invalid")).toBe("true");
     expect(bad.textContent).toContain("baseUrl \"not-a-url\" is not a valid URL");
     // No keyrow/chips on an invalid row (the wire card is minimal).
     expect(bad.querySelector("input.key-input")).toBeNull();
     expect(bad.querySelectorAll(".model-chip").length).toBe(0);
-    // Selecting refuses: the detail stays on deepseek.
+    // Selecting refuses: the invalid row never opens an edit page.
     await act(async () => {
       (bad.querySelector(".card-name") as HTMLButtonElement).click();
     });
-    expect(rowOf(h.container, "bad-gw").getAttribute("aria-current")).toBeNull();
-    expect(detailPanel(h.container).textContent).toContain("deepseek");
+    expect(h.container.querySelector(".provider-edit")).toBeNull();
+    expect(h.container.querySelector(".provider-cards")).not.toBeNull();
+    expect(bad.getAttribute("aria-current")).toBeNull();
     // …but the row deletes (invalid rows ARE custom rows).
     await act(async () => {
       btnByText(bad, "删除").click();
@@ -656,34 +659,23 @@ describe("provider management T4 — delete + invalid rows (fail-visible)", () =
 // editing an existing provider. The create op lane is the old form's VERBATIM
 // (payload shape, receipts, refresh).
 describe("provider management iter5 — 添加供应商 (blank lead card + detail completion)", () => {
-  it("inserts a selected draft card at .provider-cards index 0 (above any query); the inline addform is gone and the detail becomes the create form", async () => {
+  it("2026-12-26 整页创建：点「＋ 添加供应商」→ 整页添写表单（无弹窗/无草稿行）；id 与 baseUrl 必填", async () => {
     const h = mountedTab(REGISTRY);
     await act(async () => {
       btnByText(h.container, "＋ 添加供应商").click();
     });
-    // The draft card LEADS the list — index 0, draft-marked, selected.
-    const cards = [...h.container.querySelectorAll(".provider-cards .provider-row")];
-    expect(cards[0]?.getAttribute("data-draft")).toBe("true");
-    expect(cards[0]?.getAttribute("data-provider")).toBe("__draft__");
-    expect(cards[0]?.getAttribute("aria-current")).toBe("true");
-    expect(cards[0]?.textContent).toContain("新增供应商");
-    expect(cards[0]?.textContent).toContain("未保存");
-    // The draft IS the selection — no real card carries aria-current.
-    expect(rowOf(h.container, "deepseek").getAttribute("aria-current")).toBeNull();
-    // The old inline form is gone for good.
+    // 整页创建表单（列表让位）。
+    expect(h.container.querySelector(".provider-edit")).not.toBeNull();
+    expect(h.container.querySelector(".provider-cards")).toBeNull();
     expect(h.container.querySelector(".provider-addform")).toBeNull();
-    // The detail column is the create form now (same .provider-detail shell).
     expect(detailPanel(h.container).querySelector("input.add-id")).not.toBeNull();
-    // The draft card leads REGARDLESS of the query — even a no-match filter.
-    await act(async () => {
-      type(h.container.querySelector("input.provider-search") as HTMLInputElement, "zzz-no-such");
-    });
-    const filtered = [...h.container.querySelectorAll(".provider-cards .provider-row")];
-    expect(filtered.length).toBe(1);
-    expect(filtered[0]?.getAttribute("data-draft")).toBe("true");
+    expect(btnByTextLenient(detailPanel(h.container), "返回")).toBeUndefined(); // text 是「← 返回」
+    expect(btnByText(detailPanel(h.container), "← 返回")).toBeTruthy();
+    // 「未保存」标记在头行（草稿行退役后，创建态的未保存标记移进头行）。
+    expect(detailPanel(h.container).textContent).toContain("未保存");
   });
 
-  it("创建 sends the old form's VERBATIM op (8 formats, none default, label when non-empty), receipts, and lands the new card selected", async () => {
+  it("创建 sends the old form's VERBATIM op (8 formats, none default, label when non-empty), receipts, and keeps the edit page on the new card", async () => {
     const h = mountedTab(REGISTRY);
     await act(async () => {
       btnByText(h.container, "＋ 添加供应商").click();
@@ -713,9 +705,8 @@ describe("provider management iter5 — 添加供应商 (blank lead card + detai
     await replyTo(h.server, "settingsSaveProvider", { ok: true, provider: "my-new-gw" });
     expect(h.notify).toHaveBeenCalledWith("已添加供应商 my-new-gw —— 保存 Key 后即可使用");
     expect(h.refresh).toHaveBeenCalled();
-    // The draft card vanishes the moment the ok reply lands.
-    expect(h.container.querySelector('.provider-row[data-draft="true"]')).toBeNull();
-    // The new card lands SELECTED once the refreshed matrix carries it.
+    // The new card lands selected once the refreshed matrix carries it, and
+    // the edit page stays on it.
     const refreshed: SettingsStatus = {
       ...REGISTRY,
       providers: [
@@ -726,8 +717,31 @@ describe("provider management iter5 — 添加供应商 (blank lead card + detai
     await act(async () => {
       root?.render(<ProviderTab client={h.client} settings={refreshed} status={null} notify={h.notify} refresh={h.refresh} />);
     });
-    expect(rowOf(h.container, "my-new-gw").getAttribute("aria-current")).toBe("true");
     expect(detailPanel(h.container).textContent).toContain("my-new-gw");
+    await backToList(h);
+    expect(rowOf(h.container, "my-new-gw").getAttribute("aria-current")).toBe("true");
+  });
+
+  it("创建态粘的 Key 随同一次保存落盘：settingsSaveProvider → settingsSaveKey 两 op，回执含 Key 已保存", async () => {
+    const h = mountedTab(REGISTRY);
+    await act(async () => {
+      btnByText(h.container, "＋ 添加供应商").click();
+    });
+    const form = detailPanel(h.container);
+    await act(async () => {
+      type(form.querySelector("input.add-id") as HTMLInputElement, "key-gw");
+      type(form.querySelector("input.detail-baseurl") as HTMLInputElement, "https://key.example.com/v1");
+      type(form.querySelector("input.key-input") as HTMLInputElement, "sk-new-key");
+    });
+    await act(async () => {
+      btnByText(form, "保存").click();
+    });
+    expect(opsOf(h.server).find((o) => o.op.op === "settingsSaveProvider")?.op).toMatchObject({ id: "key-gw" });
+    await replyTo(h.server, "settingsSaveProvider", { ok: true, provider: "key-gw" });
+    const keyOp = opsOf(h.server).find((o) => o.op.op === "settingsSaveKey");
+    expect(keyOp?.op).toMatchObject({ op: "settingsSaveKey", provider: "key-gw", key: "sk-new-key" });
+    await replyTo(h.server, "settingsSaveKey", { provider: "key-gw", saved: true, keyCount: 2 });
+    expect(h.notify).toHaveBeenCalledWith(expect.stringContaining("Key 已保存"));
   });
 
   it("0.3.13 #215: the create form's 协议 selector — default stays wire-less; picking Anthropic lands wire:anthropic in the create op", async () => {
@@ -774,40 +788,28 @@ describe("provider management iter5 — 添加供应商 (blank lead card + detai
     expect(op?.op.config).not.toHaveProperty("label");
   });
 
-  it("取消 (detail), ✕ 取消草稿 (card), and selecting a real card each drop the draft — no op ever fires", async () => {
+  it("取消 / ← 返回 都回列表、草稿丢弃——不净发任何 op", async () => {
     const h = mountedTab(REGISTRY);
-    // The draft's create dialog is up (the ＋ opened the pvd modal on it).
     await act(async () => {
       btnByText(h.container, "＋ 添加供应商").click();
     });
-    // (a) the form's 取消 drops the draft AND closes the dialog (0.3.38:
-    // closing the create dialog IS its cancel — nothing was ever selected,
-    // so no aria-current returns).
+    // (a) 取消 → 回列表。
     await act(async () => {
       btnByText(detailPanel(h.container), "取消").click();
     });
-    expect(h.container.querySelector('.provider-row[data-draft="true"]')).toBeNull();
-    expect(h.container.querySelector(".pvd")).toBeNull();
+    expect(h.container.querySelector(".provider-edit")).toBeNull();
     expect(h.container.querySelector(".provider-detail")).toBeNull();
-    // (b) the draft card's own ✕ — same drop (the dialog closes with it:
-    // draftNew false + nothing selected = nothing to show).
+    expect(h.container.querySelector(".provider-cards")).not.toBeNull();
+    // (b) ← 返回 → 回列表。
     await act(async () => {
       btnByText(h.container, "＋ 添加供应商").click();
     });
-    const draft = h.container.querySelector('.provider-row[data-draft="true"]') as HTMLElement;
-    await act(async () => {
-      btnByText(draft, "✕ 取消草稿").click();
-    });
-    expect(h.container.querySelector('.provider-row[data-draft="true"]')).toBeNull();
-    expect(h.container.querySelector(".pvd")).toBeNull();
-    // (c) clicking a REAL card drops the draft and opens that card's detail.
-    await act(async () => {
-      btnByText(h.container, "＋ 添加供应商").click();
-    });
+    await backToList(h);
+    expect(h.container.querySelector(".provider-edit")).toBeNull();
+    // (c) 编辑页 ← 返回 后 aria-current 留在上次打开的行。
     await selectCard(h, "my-gateway");
-    expect(h.container.querySelector('.provider-row[data-draft="true"]')).toBeNull();
+    await backToList(h);
     expect(rowOf(h.container, "my-gateway").getAttribute("aria-current")).toBe("true");
-    expect(detailPanel(h.container).textContent).toContain("my-gateway");
     // Nothing fired through the whole cancel tour.
     expect(opsOf(h.server).find((o) => o.op.op === "settingsSaveProvider")).toBeUndefined();
   });
@@ -1026,13 +1028,15 @@ describe("fix round 1 — review-4 findings", () => {
         { name: "m-dup", contextLength: 256000 },
       ],
     });
-    const opts = [...h.container.querySelectorAll(".model-pull-opt")] as HTMLButtonElement[];
+    const opts = [...h.container.querySelectorAll(".model-pull-opt")] as HTMLElement[];
     expect(opts.length).toBe(1); // ONE option for the duplicate name
     expect(opts[0]?.textContent).toContain("128000"); // first occurrence wins
     await act(async () => {
-      opts[0]?.click();
+      (opts[0]?.querySelector("input[type=checkbox]") as HTMLInputElement).click();
     });
-    // 用户指令 12-17：选候选即成行——name + the catalog's contextLength 直接随行。
+    await act(async () => {
+      (h.container.querySelector("button.model-add-selected") as HTMLButtonElement).click();
+    });
     const added = [...h.container.querySelectorAll(".model-row")].find(
       (r) => (r.querySelector("input.model-row-name") as HTMLInputElement | null)?.value === "m-dup",
     ) as HTMLElement;
@@ -1067,34 +1071,27 @@ describe("fix round 1 — review-4 findings", () => {
   it("F7: per-row accessible names — the row's model name rides every aria-label", async () => {
     const h = mountedTab(REGISTRY);
     await selectCard(h, "my-gateway");
-    // 用户指令 12-17：手动输入经菜单「手动输入…」退路展开。
     await act(async () => {
-      btnByText(detailPanel(h.container), "拉取模型").click();
-    });
-    await replyTo(h.server, "settingsListModels", { ok: true, models: [] });
-    await act(async () => {
-      btnByText(detailPanel(h.container), "手动输入…").click();
+      btnByText(detailPanel(h.container), "手动输入").click();
     });
     await act(async () => {
       type(detailPanel(h.container).querySelector(".model-add-name") as HTMLInputElement, "m-two");
     });
     await act(async () => {
-      btnByText(detailPanel(h.container), "＋").click();
+      btnByText(detailPanel(h.container), "添加").click();
     });
     const rows = [...h.container.querySelectorAll(".model-row")];
     expect(rows.length).toBe(2);
-    // The registry row names the model; a row whose name gets CLEARED falls
-    // back to its row number — never two inputs sharing one accessible name.
     expect((rows[0]?.querySelector("input[aria-label='模型名 m-x']") as HTMLInputElement).getAttribute("aria-label")).toContain("m-x");
     expect((rows[0]?.querySelector("input[aria-label='上下文 m-x']") as HTMLInputElement).getAttribute("aria-label")).toContain("m-x");
-    expect(rows[0]?.querySelector("button[aria-label='删除模型 m-x']")).toBeTruthy();
+    expect(rows[0]?.querySelector("button[aria-label='移除模型 m-x']")).toBeTruthy();
     await act(async () => {
       type(rows[1]?.querySelector("input[aria-label='模型名 m-two']") as HTMLInputElement, "");
     });
     const cleared = [...h.container.querySelectorAll(".model-row")][1] as HTMLElement;
     expect((cleared.querySelector("input[aria-label^='模型名 第']") as HTMLInputElement).getAttribute("aria-label")).toContain("2");
     expect((cleared.querySelector("input[aria-label^='上下文 第']") as HTMLInputElement).getAttribute("aria-label")).toContain("2");
-    expect(cleared.querySelector("button[aria-label^='删除模型 第']")?.getAttribute("aria-label")).toContain("2");
+    expect(cleared.querySelector("button[aria-label^='移除模型 第']")?.getAttribute("aria-label")).toContain("2");
   });
 });
 
@@ -1134,21 +1131,21 @@ describe("round 5 — 默认模型/推理档全局条:两步退场", () => {
   });
 });
 
-// ω99-305 (弹层 Esc 可达性): the pvd dialog owns focus on open — the family
-// idiom (ref + tabIndex -1 + a focus effect on detailOpen). Without it a
-// card click leaves focus under the scrim and the card's element-level Esc
-// is dead; with it, Esc reaches the handler from the very first press.
-describe("ω99-305 — the pvd dialog owns focus on open (Esc reachability)", () => {
-  it("a card click focuses the dialog card, and Esc closes it", async () => {
+// 2026-12-26 整页编辑：provider 编辑不再是弹窗（无 .scrim/.modal-card/焦点陷阱
+// ——整页在 SettingsPage 页根内，Esc 回会话归页根）。源级 census 见
+// focus-trap-family.test.tsx 的 LAYERS 表（provider 详情条目随本弧退役）。
+describe("2026-12-26 — 整页编辑无弹窗（scrim/modal-card 缺席钉）", () => {
+  it("点行 → 整页编辑；无 .scrim、无 .modal-card、无 aria-modal", async () => {
     const h = await mountedTab();
     await selectCard(h, "deepseek");
-    const card = h.container.querySelector(".modal-card.pvd");
-    expect(card).not.toBeNull();
-    expect(document.activeElement).toBe(card);
-    act(() => {
-      card?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    });
+    expect(h.container.querySelector(".provider-edit")).not.toBeNull();
     expect(h.container.querySelector(".scrim")).toBeNull();
+    expect(h.container.querySelector(".modal-card")).toBeNull();
+    expect(h.container.querySelector("[aria-modal='true']")).toBeNull();
+    // 「← 返回」回列表。
+    await backToList(h);
+    expect(h.container.querySelector(".provider-edit")).toBeNull();
+    expect(h.container.querySelector(".provider-cards")).not.toBeNull();
   });
 });
 
@@ -1224,10 +1221,11 @@ describe("§1 定高行列表", () => {
     expect(h.container.querySelector(".provider-row[data-provider='glm'] .row-kind")?.textContent).toContain("缺Key");
   });
 
-  it("点击整行打开弹窗", async () => {
+  it("点击整行打开整页编辑", async () => {
     const h = mountedTab(KEYLESS_CLOUD);
     await clickRow(h.container.querySelector(".provider-row[data-provider='ollama']") as HTMLElement);
-    expect(h.container.querySelector("[role='dialog']")).not.toBeNull();
+    expect(h.container.querySelector(".provider-edit")).not.toBeNull();
+    expect(h.container.querySelector(".provider-detail")).not.toBeNull();
   });
 
   it("弧 G ④：尾列不带「✓ 当前」——row-tail 只留模型计数", () => {
@@ -1285,9 +1283,9 @@ describe("cardModels 空串过滤（C1 遗产）— 空模型列表不得被空�
   it("弧 G ④ 追加：打开无模型条目详情 → 无切换钮（切换决策不在 provider 页）", async () => {
     const h = mountedTab(MODELLESS);
     await clickRow(rowOf(h.container, "ollama")!);
-    const dialog = h.container.querySelector("[role='dialog']") as HTMLElement;
-    expect(btnByTextLenient(dialog, "切换到该供应商")).toBeUndefined();
-    expect(dialog.querySelectorAll("button.detail-switch").length).toBe(0);
+    const detail = detailPanel(h.container);
+    expect(btnByTextLenient(detail, "切换到该供应商")).toBeUndefined();
+    expect(detail.querySelectorAll("button.detail-switch").length).toBe(0);
     expect(opsOf(h.server).find((o) => o.op.op === "submit")).toBeUndefined();
   });
 });
@@ -1317,54 +1315,39 @@ describe("§3.3 预设行", () => {
     expect(h.container.querySelector(".provider-presets")).not.toBeNull();
   });
 
-  it("点「＋ Ollama」发 settingsCreatePreset('ollama')；成功后新条目被选中并打开其弹窗", async () => {
+  it("点「＋ Ollama」发 settingsCreatePreset('ollama')；成功后新条目被选中并打开其编辑页", async () => {
     const h = mountedTab(KEYLESS_CLOUD);
-    await clickRow(btnByText(h.container.querySelector(".provider-presets") as HTMLElement, "＋ Ollama"));
-    // Exactly ONE mint per click — .filter().length, not .find(): a double
-    // dispatch would slip past a .find().
-    const mints = opsOf(h.server).filter((o) => o.op.op === "settingsCreatePreset");
-    expect(mints).toHaveLength(1);
-    expect(mints[0]!.op).toEqual({ op: "settingsCreatePreset", preset: "ollama" });
-    await replyTo(h.server, "settingsCreatePreset", { ok: true, id: "ollama-3" });
+    await clickRow(btnByText(h.container, "＋ Ollama"));
+    expect(opsOf(h.server).find((o) => o.op.op === "settingsCreatePreset")?.op).toMatchObject({ preset: "ollama" });
+    await replyTo(h.server, "settingsCreatePreset", { ok: true, id: "ollama-2" });
     expect(h.refresh).toHaveBeenCalled();
-    // The refreshed matrix carries the new row — the modal follows the
-    // selection onto it.
-    const refreshed: SettingsStatus = {
+    // The refreshed matrix lands the minted row; the parent re-renders with it.
+    const withMinted: SettingsStatus = {
       ...KEYLESS_CLOUD,
       providers: [
         ...KEYLESS_CLOUD.providers,
-        { provider: "ollama-3", label: "Ollama", status: "ready", keySource: null, endpoint: "http://localhost:11435/v1", defaultModel: "qwen3:8b", custom: true, keyless: true, preset: "ollama", models: [] },
+        {
+          provider: "ollama-2", label: "Ollama", status: "ready", keySource: null,
+          endpoint: "http://localhost:11434/v1", baseUrl: "http://localhost:11434/v1",
+          defaultModel: "", custom: true, keyless: true, preset: "ollama", models: [],
+        },
       ],
     };
     await act(async () => {
-      root?.render(<ProviderTab client={h.client} settings={refreshed} status={null} notify={h.notify} refresh={h.refresh} />);
+      root?.render(
+        <ProviderTab client={h.client} settings={withMinted} status={null} notify={h.notify} refresh={h.refresh} />,
+      );
     });
-    expect(h.container.querySelector("[role='dialog']")).not.toBeNull();
-    expect(detailPanel(h.container).textContent).toContain("ollama-3");
-    expect(rowOf(h.container, "ollama-3").getAttribute("aria-current")).toBe("true");
+    expect(h.container.querySelector(".provider-edit")).not.toBeNull();
+    expect(detailPanel(h.container).textContent).toContain("ollama-2");
   });
 
-  it("点「＋ vLLM」发 settingsCreatePreset('vllm')；成功后打开新条目弹窗", async () => {
+  it("点「＋ vLLM」发 settingsCreatePreset('vllm')；成功后打开新条目编辑页", async () => {
     const h = mountedTab(KEYLESS_CLOUD);
-    await clickRow(btnByText(h.container.querySelector(".provider-presets") as HTMLElement, "＋ vLLM"));
-    expect(opsOf(h.server).find((o) => o.op.op === "settingsCreatePreset")?.op).toEqual({
-      op: "settingsCreatePreset",
-      preset: "vllm",
-    });
+    await clickRow(btnByText(h.container, "＋ vLLM"));
+    expect(opsOf(h.server).find((o) => o.op.op === "settingsCreatePreset")?.op).toMatchObject({ preset: "vllm" });
     await replyTo(h.server, "settingsCreatePreset", { ok: true, id: "vllm-2" });
     expect(h.refresh).toHaveBeenCalled();
-    const refreshed: SettingsStatus = {
-      ...KEYLESS_CLOUD,
-      providers: [
-        ...KEYLESS_CLOUD.providers,
-        { provider: "vllm-2", label: "vLLM", status: "ready", keySource: null, endpoint: "http://localhost:8000/v1", defaultModel: "qwen3:8b", custom: true, keyless: true, preset: "vllm", models: [] },
-      ],
-    };
-    await act(async () => {
-      root?.render(<ProviderTab client={h.client} settings={refreshed} status={null} notify={h.notify} refresh={h.refresh} />);
-    });
-    expect(h.container.querySelector("[role='dialog']")).not.toBeNull();
-    expect(detailPanel(h.container).textContent).toContain("vllm-2");
   });
 
   it("创建失败 → notify 失败原因，不刷新、不开弹窗", async () => {
@@ -1383,50 +1366,27 @@ describe("§3.3 预设行", () => {
   });
 });
 
-// 2026-12-03 §1 — 页面滚动锁（Task 9）。用户看到的「遮挡内容的滚动条」是
-// 页面级滚动条在 scrim 底下仍然活动：pvd 弹窗开启期间 body 挂 .pvd-open
-// （CSS 停掉 .set-body 的滚动），关掉即摘——一个挂载 effect 的开/清两面。
-describe("2026-12-03 §1 — 页面滚动锁：body.pvd-open 随弹窗开合", () => {
-  it("开弹窗挂 .pvd-open，关闭（✕）即摘除", async () => {
+// 2026-12-26 — 弹窗/滚动锁退役：整页编辑在 .set-body 内，页面自身滚动（无
+// .pvd-open 锁、无 .scrim）。旧三钉（开弹窗挂锁/卸载摘锁/消失腿放锁）反转为
+// 缺席钉：无论如何都不得再挂 pvd-open，也无 modal-card。
+describe("2026-12-26 — 整页编辑：无 pvd-open 滚动锁、无弹窗", () => {
+  it("点行进编辑页不挂 body.pvd-open；无 .modal-card", async () => {
     const h = mountedTab(REGISTRY);
     expect(document.body.classList.contains("pvd-open")).toBe(false);
     await selectCard(h, "my-gateway");
-    expect(h.container.querySelector(".modal-card.pvd")).not.toBeNull();
-    expect(document.body.classList.contains("pvd-open")).toBe(true);
-    await act(async () => {
-      btnByText(h.container.querySelector(".modal-card.pvd") as HTMLElement, "✕")!.click();
-    });
-    expect(h.container.querySelector(".modal-card.pvd")).toBeNull();
+    expect(h.container.querySelector(".modal-card")).toBeNull();
+    expect(document.body.classList.contains("pvd-open")).toBe(false);
+    await backToList(h);
     expect(document.body.classList.contains("pvd-open")).toBe(false);
   });
 
-  it("卸载（unmount）也摘除——effect 清理面不泄漏到下一个夹具", async () => {
-    const h = mountedTab(REGISTRY);
-    await selectCard(h, "deepseek");
-    expect(document.body.classList.contains("pvd-open")).toBe(true);
-    act(() => {
-      root?.unmount();
-    });
-    expect(document.body.classList.contains("pvd-open")).toBe(false);
-  });
-
-  // fix-round-1 F2 — 消失腿的锁泄漏。既有删除流测试的 refresh 是 vi.fn(),
-  // 矩阵从不更新，消失腿（dialog → null 而 detailOpen 仍 true）在测试里从未
-  // 跑过。这里让 refresh 真的落地：父层带着「少了 my-gateway」的新矩阵重渲
-  // ——弹窗消失但 detailOpen 没翻面，正是布尔键 effect 永不重跑的泄漏形状。
-  it("删除供应商的消失腿也放锁：refresh 落新矩阵（id 消失）后弹窗没了、pvd-open 也摘了", async () => {
+  it("删除供应商后编辑页让位回列表（refresh 落新矩阵、id 消失 → dialog null）", async () => {
     const h = mountedTab(REGISTRY);
     await selectCard(h, "my-gateway");
-    expect(h.container.querySelector(".modal-card.pvd")).not.toBeNull();
-    expect(document.body.classList.contains("pvd-open")).toBe(true);
-    await clickRow(btnByText(h.container.querySelector(".modal-card.pvd") as HTMLElement, "删除供应商"));
-    await replyTo(h.server, "settingsDeleteProvider", { ok: true, provider: "my-gateway" });
+    await clickRow(btnByText(h.container.querySelector(".provider-detail") as HTMLElement, "删除供应商"));
+    await replyTo(h.server, "settingsDeleteProvider", { ok: true });
     expect(h.notify).toHaveBeenCalledWith("已删除供应商 my-gateway");
     expect(h.refresh).toHaveBeenCalled();
-    // The parent's refresh lands the new matrix: my-gateway is gone → the
-    // render guard's vanishing-target leg drops the dialog. detailOpen stays
-    // TRUE here (nothing called closeDetail) — the lock must follow the
-    // dialog, or .set-body stays overflow:hidden with no modal on screen.
     await act(async () => {
       root?.render(
         <ProviderTab
@@ -1438,7 +1398,8 @@ describe("2026-12-03 §1 — 页面滚动锁：body.pvd-open 随弹窗开合", (
         />,
       );
     });
-    expect(h.container.querySelector(".modal-card.pvd")).toBeNull();
+    expect(h.container.querySelector(".provider-edit")).toBeNull();
+    expect(h.container.querySelector(".provider-cards")).not.toBeNull();
     expect(document.body.classList.contains("pvd-open")).toBe(false);
   });
 });

@@ -65,7 +65,7 @@ import { useHistoryTailWindow, historyHydrateLabel } from "../use-history-hydrat
 type ToolEntry = Extract<HistoryEntry, { kind: "tool" }>;
 type NoticeEntry = Extract<HistoryEntry, { kind: "notice" }>;
 
-export const HistoryItem = React.memo(function HistoryItem({ entry, onAction, onOpenFile, forkN, fork, onForkTurn, notify, running }: {
+export const HistoryItem = React.memo(function HistoryItem({ entry, onAction, onOpenFile, onOpenSubagent, forkN, fork, onForkTurn, notify, running }: {
   entry: HistoryEntry;
   /** statecover B1 — the error entry's recovery lane. When wired (the App
    *  passes its submit seam with a STABLE identity), an actionable recovery
@@ -74,6 +74,9 @@ export const HistoryItem = React.memo(function HistoryItem({ entry, onAction, on
   onAction?: (text: string) => void;
   /** 高亮 spec §2 落点 4: edit 头 / write_file 卡的路径 chip → 文件 tab。 */
   onOpenFile?(path: string): void;
+  /** 2026-12-27 subagent-view Task 7: task 条的「查看子代理」入口
+   *  （ToolCallCard 消费——缺席 → 按钮不渲染）。 */
+  onOpenSubagent?: (id: string) => void;
   /** ω99-258: this user row's /edit n (the hover 岔开 action's target — the
    *  driver's editTargets ordering, 1 = most recent); null renders no action
    *  (machinery "[…]" turns are never targets). */
@@ -134,7 +137,7 @@ export const HistoryItem = React.memo(function HistoryItem({ entry, onAction, on
       // 工具卡弧 T4：高级面 tool 条目切统一卡（三行契约：头行状态符+名+耗时
       // / 常驻入参行 / 随头折叠的出参行，默认 open——旧高级卡同为 default
       // open，语义一致）。本地旧 ToolCard/ToolResult 与 MARK 表退役。
-      return <ToolCallCard entry={entry} onOpenFile={onOpenFile} onAction={onAction} />;
+      return <ToolCallCard entry={entry} onOpenFile={onOpenFile} onAction={onAction} onOpenSubagent={onOpenSubagent} />;
     case "edit":
       // 工具卡弧 T4：edit 条目同切统一卡（入参行 = path，出参行 = #455 平衡
       // 折叠的 diff 体；running 骑 data-status="run" + sparkle）。
@@ -500,7 +503,7 @@ export function groupToolRuns(history: readonly HistoryEntry[]): HistoryRow[] {
  * 状态符进 .st 槽（终审 M：✓ 文本符换 IconCheck 细线字形——与单卡 ok 态
  * 同形，aria-hidden）、计数顶右缘（margin-left:auto
  * 替 .act-tail）。折叠判定/键不变。 */
-function ToolGroup({ name, entries, onOpenFile }: { readonly name: string; readonly entries: readonly ToolEntry[]; onOpenFile?(path: string): void }): React.JSX.Element {
+function ToolGroup({ name, entries, onOpenFile, onOpenSubagent }: { readonly name: string; readonly entries: readonly ToolEntry[]; onOpenFile?(path: string): void; onOpenSubagent?: (id: string) => void }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   return (
     <div className="toolgroup" data-open={open}>
@@ -515,7 +518,7 @@ function ToolGroup({ name, entries, onOpenFile }: { readonly name: string; reado
             the chevron pair rides the shared 1.5-stroke SVG set now. */}
         <span className="exp act-chev">{open ? <IconChevronDown size={11} /> : <IconChevronRight size={11} />}</span>
       </button>
-      {open ? entries.map((entry, i) => <HistoryItem key={historyKey(entry, i)} entry={entry} onOpenFile={onOpenFile} />) : null}
+      {open ? entries.map((entry, i) => <HistoryItem key={historyKey(entry, i)} entry={entry} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} />) : null}
     </div>
   );
 }
@@ -601,13 +604,16 @@ export function QueuedBubbles({ queued, onSteerNow, onRecallSteer }: {
   );
 }
 
-export const HistoryList = React.memo(function HistoryList({ history, onAction, onOpenFile, onForkTurn, notify, forkBadgeKeys, runningEditPaths, queued, onSteerNow, onRecallSteer, hidePlainNotices = false }: {
+export const HistoryList = React.memo(function HistoryList({ history, onAction, onOpenFile, onOpenSubagent, onForkTurn, notify, forkBadgeKeys, runningEditPaths, queued, onSteerNow, onRecallSteer, hidePlainNotices = false }: {
   history: readonly HistoryEntry[];
   /** statecover B1 — threaded to the ERROR entries' recovery button (the
    *  App's stable submit seam); see HistoryItem.onAction. */
   onAction?: (text: string) => void;
   /** 高亮 spec §2 落点 4: edit 头 / write_file 卡的路径 chip → 文件 tab。 */
   onOpenFile?(path: string): void;
+  /** 2026-12-27 subagent-view Task 7: task 条的「查看子代理」入口 —
+   *  app 的 sv.select seam；缺席 → 按钮不渲染（零崩溃门）。 */
+  onOpenSubagent?: (id: string) => void;
   /** ω99-258: the user rows' fork seam (Task3: the bubble chain's 「开新线」) — armed with the row's
    *  /edit n (editTargetAt). Stable identity keeps the memoized rows bailing
    *  on streaming frames (the onErrorAction idiom). */
@@ -725,7 +731,7 @@ export const HistoryList = React.memo(function HistoryList({ history, onAction, 
               }}
             >
               {row.kind === "toolgroup"
-                ? <ToolGroup name={row.name} entries={row.entries} onOpenFile={onOpenFile} />
+                ? <ToolGroup name={row.name} entries={row.entries} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} />
                 : row.kind === "noticegroup"
                   ? <NoticeGroup text={row.text} entries={row.entries} />
                   : row.kind === "noticerun"
@@ -734,6 +740,7 @@ export const HistoryList = React.memo(function HistoryList({ history, onAction, 
                       entry={row.entry}
                       onAction={onAction}
                       onOpenFile={onOpenFile}
+                      onOpenSubagent={onOpenSubagent}
                       /* ω99-258: the fork face rides plain entry rows only — a
                        * group is tool/notice traffic, never a user turn. */
                       forkN={onForkTurn !== undefined && row.entry.kind === "user" ? editTargetAt(visible, rowOffsets[i] ?? i) : null}

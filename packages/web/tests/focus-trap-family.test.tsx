@@ -444,8 +444,11 @@ describe("B4. 整页覆盖面（向导 / 设置 / 仪表盘）", () => {
   });
 });
 
-describe("B5. 状态门控 pvd 弹框（ProviderTab：长命宿主内的开合 trap）", () => {
-  it("开卡捕获行钮/持卡困 Tab；Esc 关卡还焦回行", async () => {
+// 2026-12-26 供应商编辑页重做：provider 详情不再是 pvd 弹框（整页编辑在
+// SettingsPage 页根内，Esc 归页根、无 scrim/焦点陷阱）——旧 B5 弹框陷阱钉
+// 反转为缺席钉：组件源里不再挂 useFocusTrap，也不渲染 .modal-card。
+describe("B5. 供应商整页编辑（2026-12-26 重做：弹框退役 → 无 trap/无 scrim）", () => {
+  it("点行 → 整页编辑页（无 .modal-card，不挂 pvd-open 锁，组件不挂 useFocusTrap）", async () => {
     const settings: SettingsStatus = {
       providers: [{
         provider: "deepseek", label: "DeepSeek", status: "ready", keySource: "credentials",
@@ -468,17 +471,13 @@ describe("B5. 状态门控 pvd 弹框（ProviderTab：长命宿主内的开合 t
     act(() => {
       rowEl.click();
     });
-    const dlg = c.querySelector(".modal-card.pvd") as HTMLElement;
-    expect(dlg).not.toBeNull();
-    expect(document.activeElement).toBe(dlg);
-    expectTrapHolds(dlg);
-    // Esc 关卡：scrim 卸载（jsdom 的 div 点击不带焦——还焦目标=body，与真实
-    // 浏览器鼠标开卡一致；键盘开卡场景由 persona/provider 既有 ω99-305 套
-    // 件覆盖）。
-    act(() => {
-      dlg.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-    });
-    expect(c.querySelector(".scrim.pvd-overlay")).toBeNull();
+    expect(c.querySelector(".provider-edit")).not.toBeNull();
+    expect(c.querySelector(".modal-card")).toBeNull();
+    expect(c.querySelector(".scrim")).toBeNull();
+    expect(document.body.classList.contains("pvd-open")).toBe(false);
+    // 源级：ProviderTab 不再挂 useFocusTrap（弹框陷阱随整页编辑退役）。
+    const src = readFileSync(`${process.cwd()}/src/components/ProviderTab.tsx`, "utf8");
+    expect(src).not.toContain("useFocusTrap(");
   });
 });
 
@@ -524,7 +523,6 @@ const LAYERS: readonly { readonly name: string; readonly file: string; readonly 
   { name: "设置页（整页覆盖）", file: "SettingsPage.tsx", wiring: 'useFocusTrap(pageRef, { initialFocus: "container" })' },
   { name: "探针仪表盘（整页覆盖）", file: "Dashboard.tsx", wiring: 'useFocusTrap(dashRef, { initialFocus: "container" })' },
   { name: "问答卡（模态形态；inline 门控）", file: "AskUserCards.tsx", wiring: "useFocusTrap(cardRef, { active: !inline })" },
-  { name: "供应商详情弹框（pvd）", file: "ProviderTab.tsx", wiring: 'useFocusTrap(dialogRef, { active: dialogUp, initialFocus: "container" })' },
   { name: "人设详情弹框（pvd）", file: "PersonaPanel.tsx", wiring: "useFocusTrap(dialogRef, { active: detailOpen && dialog !== null, initialFocus: \"container\" })" },
 ];
 
@@ -540,9 +538,9 @@ const srcDir = resolve(process.cwd(), "src/components");
 const srcOf = (rel: string): string => readFileSync(`${srcDir}/${rel}`, "utf8");
 
 describe("C. 家族 census — 每个模态层挂 trap、初始焦点策略与表一致", () => {
-  it("盘点清单是全的（≥16 层条目 / ≥14 文件）", () => {
-    expect(LAYERS.length).toBeGreaterThanOrEqual(16);
-    expect(new Set(LAYERS.map((l) => l.file)).size).toBeGreaterThanOrEqual(14);
+  it("盘点清单是全的（≥15 层条目 / ≥13 文件——2026-12-26 供应商整页编辑：pvd 弹框条目退役）", () => {
+    expect(LAYERS.length).toBeGreaterThanOrEqual(15);
+    expect(new Set(LAYERS.map((l) => l.file)).size).toBeGreaterThanOrEqual(13);
   });
 
   it("每层接线在场（wiring 字面 + 次数）", () => {

@@ -204,7 +204,7 @@ export type HistoryEntry =
    *  sees only the request-build handle text). */
   | { kind: "user"; text: string; images?: readonly ImageBlock[]; files?: readonly FileBlock[] }
   | { kind: "assistant"; text: string; /** 0.3.8（用户反馈：think 过程要展示）：思考流。0.3.29（#302 分段）：多轮工具回合里每次模型调用的分段条目携带该调用窗口内的 reasoning 切片，落定条目只带最后一段——时间序与正文对齐。可选、append-only——只进 UI 历史，永不回写 state.messages（请求字节零变化）。 */ reasoning?: string; /** 0.3.15（用户需求：LLM 回复耗时展示）：本回合最后一次模型调用的 durationMs（usage 行携带，provider 实测墙钟——reasoning+正文全程）。可选、additive-only：脚本模型/未知网关不上报时缺省，老前端不受影响。 */ durationMs?: number; /** v7 γ3（Crush 0.93.1「Hyper 透明度」思想）：本轮实际服务模型回执——fallback 链换腿作答时该轮答案出自谁。usage 行的 fallbackModel/fallbackFrom 标注（M62 §7）驱动侧收拢到落定条目；omit-when-no-fallback（主模型作答=零噪音；与 provider 面板的「配置了什么」互补——这是「实际用了什么」）。可选、additive-only：只进 UI 历史与 settle 收据，永不进 state.messages/system prompt（M24 零影响）。 */ servedBy?: { readonly model: string; readonly from?: string } }
-  | { kind: "tool"; name: string; summary: string; isError?: boolean; resultPreview?: string; /** ω-5b (I21): the per-call duration mirrored from the finished event (gate + execution). Absent on board-mapped results and pre-I21 history. */ durationMs?: number; /** ω99-125：交付物文件卡——make_xlsx/make_pptx/make_docx 收据的结构化一行由 driver 提取（名字门控，非通用嗅探；ω99-223 名单加 append_docx/append_pptx——门控住在 file-receipt.ts 的 FILE_RECEIPT_TOOLS 一处）；缺省=老历史/其他工具零变化。可选、append-only。 */ file?: { readonly path: string; readonly name: string; readonly bytes: number } }
+  | { kind: "tool"; name: string; summary: string; isError?: boolean; resultPreview?: string; /** ω-5b (I21): the per-call duration mirrored from the finished event (gate + execution). Absent on board-mapped results and pre-I21 history. */ durationMs?: number; /** ω99-125：交付物文件卡——make_xlsx/make_pptx/make_docx 收据的结构化一行由 driver 提取（名字门控，非通用嗅探；ω99-223 名单加 append_docx/append_pptx——门控住在 file-receipt.ts 的 FILE_RECEIPT_TOOLS 一处）；缺省=老历史/其他工具零变化。可选、append-only。 */ file?: { readonly path: string; readonly name: string; readonly bytes: number }; /** 2026-12-27 subagent-view：task 工具条目携带的子代理身份（徽标 +「查看子代理」入口；与 protocol/core.ts 的 wire 镜像同形——两处手工维护，改一处必须同步另一处）。可选、append-only。 */ subagent?: { readonly id: string; readonly role: string; readonly description: string } }
   | { kind: "edit"; path: string; oldString: string; newString: string }
   // M23: a todo_write result renders as the checklist board (marks + counts).
   | { kind: "board"; done: number; total: number; lines: string[] }
@@ -526,6 +526,9 @@ export interface DriverStatus {
    *  null discipline in optional form). A pure cached read: buildStatus
    *  never touches the store. */
   readonly memorySignature?: string;
+  /** 2026-12-27 subagent-view — 本会话的子代理运行表（tab 条 / 子代理视图
+   *  的数据源）。OPTIONAL：老 server 缺席 → tab 条不渲染（零噪音）。 */
+  readonly subagents?: readonly import("../protocol/core.js").SubagentStatusWire[];
   /** 113-B3: the quota-parked face — set when the last run ended PARKED
    *  (account-level 429 with a parsed reset moment; the driver scheduled a
    *  one-shot wake at reset+margin). Cleared when any run starts. Absent =
@@ -709,6 +712,11 @@ export interface AgentDriverOptions {
    *  the driver's interrupt-path stop planning share one tree. Absent box /
    *  unarmed slots → no bookkeeping, every dispatch byte-identical. */
   stopTreeBox?: import("@wudao-org/core").StopTreeDispatchPort;
+  /** 2026-12-27 subagent-view — task 工具的派发登记盒（driver 回填 tracker）。 */
+  subagentTrackBox?: { current?: import("./subagent-tracker.js").SubagentTrackPort };
+  /** 2026-12-27 subagent-view — 直注 tracker（测试/宿主自建用）。缺省 →
+   *  driver 自建并挂 onChange→emit；注入时不代挂（调用侧自带通知面）。 */
+  subagentTracker?: import("./subagent-tracker.js").SubagentTracker;
   /** M63-C R1: the fire-runtime view (getMode/common/mcp/rewake) — the SAME
    *  boxes the session's configured hooks compiled with, so the
    *  skill-position overlay's compile is contract-complete (§2 common fields

@@ -64,8 +64,18 @@ export type CreatePresetOutcome = { readonly ok: true; readonly id: string } | {
 export interface ProviderRegistryOps {
   settingsSaveProvider(id: string, config: unknown): Promise<SaveProviderOutcome>;
   settingsDeleteProvider(id: string): Promise<DeleteProviderOutcome>;
-  settingsListModels(provider: string, opts?: { readonly key?: string }): Promise<ListModelsOutcome>;
+  settingsListModels(provider: string, opts?: ListModelsOpts): Promise<ListModelsOutcome>;
   settingsCreatePreset(preset: "ollama" | "vllm"): Promise<CreatePresetOutcome>;
+}
+
+/** settingsListModels 的选项（2026-12-26 供应商编辑页重做——草稿路径）：
+ *  带 `baseUrl` 即草稿路径：不查已存 profile，直接用表单当前填的
+ *  baseUrl/wire/key/keyless 拉 /models——未保存的新建供应商也能拉。 */
+export interface ListModelsOpts {
+  readonly key?: string;
+  readonly baseUrl?: string;
+  readonly wire?: string;
+  readonly keyless?: boolean;
 }
 
 /** SDD 2026-08-23 persona Task 4 — the per-provider persona binding read (the
@@ -323,24 +333,49 @@ export function createProviderRegistryOps(deps: SettingsOpsDeps): ProviderRegist
 
     async settingsListModels(provider, opts): Promise<ListModelsOutcome> {
       const e = env();
-      const id = provider.trim();
-      const profile = loadEffectiveProfiles().get(id);
-      if (profile === undefined) {
-        throw new Error(`unknown provider "${id}" (the matrix: ${[...loadEffectiveProfiles().keys()].join(", ")})`);
-      }
-      // The testConnection ladder, verbatim: pasted key → env pool (when the
-      // target IS the selected provider — that is whose key the env carries)
-      // → the credentials file.
-      const selected = envSelectedProvider(e);
       const pasted = opts?.key?.trim() ?? "";
-      const envPool = providerPort().parseApiKeyPool(e);
-      const fileKey = (await readCredentialsFile(e))[id]?.trim() ?? "";
-      const key = pasted !== "" ? pasted : id === selected && envPool.length > 0 ? (envPool[0] ?? "") : fileKey;
-      // §3.5.2: a keyless endpoint (Ollama/vLLM) needs no key — list models
-      // without an auth header rather than refusing with 「请先保存 Key」.
-      const keyless = profile.keyless === true;
+      const draftBase = opts?.baseUrl?.trim() ?? "";
+      // 2026-12-26 供应商编辑页重做：带 baseUrl 即草稿路径——表单的
+      // baseUrl/wire/key/keyless 就是全部输入（不查 profile，未保存也能拉）。
+      const draft = draftBase !== "";
+      let key: string;
+      let keyless: boolean;
+      let endpoint: string | null;
+      let anthropicWire: boolean;
+      // 草稿路径的 anthropic wire 双发 Bearer + x-api-key（草稿探活同款
+      // 策略：实测多协议网关普遍接受多种鉴权头）；profile 路径沿用 bearerAuth。
+      let bearerAuth: boolean;
+      if (draft) {
+        // 编辑态表单改了 baseUrl 却没粘新 Key：回落到该 provider 已存的
+        // 凭据（与 settingsProbeDraft 的 §3.4 同律：表单有就用表单的）。
+        const idForFile = provider.trim();
+        const storedKey = pasted === "" && idForFile !== "" ? ((await readCredentialsFile(e))[idForFile]?.trim() ?? "") : "";
+        key = pasted !== "" ? pasted : storedKey;
+        keyless = opts?.keyless === true;
+        endpoint = draftBase.replace(/\/+$/, "");
+        anthropicWire = opts?.wire === "anthropic";
+        bearerAuth = true;
+      } else {
+        const id = provider.trim();
+        const profile = loadEffectiveProfiles().get(id);
+        if (profile === undefined) {
+          throw new Error(`unknown provider "${id}" (the matrix: ${[...loadEffectiveProfiles().keys()].join(", ")})`);
+        }
+        // The testConnection ladder, verbatim: pasted key → env pool (when the
+        // target IS the selected provider — that is whose key the env carries)
+        // → the credentials file.
+        const selected = envSelectedProvider(e);
+        const envPool = providerPort().parseApiKeyPool(e);
+        const fileKey = (await readCredentialsFile(e))[id]?.trim() ?? "";
+        key = pasted !== "" ? pasted : id === selected && envPool.length > 0 ? (envPool[0] ?? "") : fileKey;
+        // §3.5.2: a keyless endpoint (Ollama/vLLM) needs no key — list models
+        // without an auth header rather than refusing with 「请先保存 Key」.
+        keyless = profile.keyless === true;
+        endpoint = (id === selected ? (e.WUDAO_BASE_URL ?? e.OPENAI_BASE_URL) : undefined) ?? profile.defaultBaseUrl ?? null;
+        anthropicWire = profile.wire === "anthropic";
+        bearerAuth = profile.bearerAuth === true;
+      }
       if (key === "" && !keyless) return { ok: false, state: "no-key", message: TEST_MESSAGES["no-key"] };
-      const endpoint = (id === selected ? (e.WUDAO_BASE_URL ?? e.OPENAI_BASE_URL) : undefined) ?? profile.defaultBaseUrl ?? null;
       if (endpoint === null) return { ok: false, state: "no-endpoint", message: TEST_MESSAGES["no-endpoint"] };
 
       const controller = new AbortController();
@@ -352,7 +387,6 @@ export function createProviderRegistryOps(deps: SettingsOpsDeps): ProviderRegist
         // their bearerAuth pin) — this also fixes the real anthropic builtin,
         // which 404'd on the openai-style /models probe. The openai wire
         // keeps the historical URL/headers byte-identical.
-        const anthropicWire = profile.wire === "anthropic";
         const probeUrl = anthropicWire
           ? `${endpoint.endsWith("/v1") ? endpoint : `${endpoint}/v1`}/models`
           : `${endpoint}/models`;
@@ -360,7 +394,7 @@ export function createProviderRegistryOps(deps: SettingsOpsDeps): ProviderRegist
           ? {
               ...(key !== "" ? { "x-api-key": key } : {}),
               "anthropic-version": "2023-06-01",
-              ...(profile.bearerAuth === true && key !== "" ? { authorization: `Bearer ${key}` } : {}),
+              ...(bearerAuth && key !== "" ? { authorization: `Bearer ${key}` } : {}),
             }
           : { ...(key !== "" ? { authorization: `Bearer ${key}` } : {}) };
         const res = await doFetch(probeUrl, {

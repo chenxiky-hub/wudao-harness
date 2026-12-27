@@ -639,7 +639,7 @@ export {
 // never by the model) + the per-child mailbox face the registry owns.
 export {
   createMessageChildTool, createSteerMailbox, formatSteerText,
-  CHILD_MESSAGE_TOOL_NAME, STEER_FROM_PARENT_PREFIX, STEER_NO_EDGE_ERROR,
+  CHILD_MESSAGE_TOOL_NAME, STEER_FROM_PARENT_PREFIX, STEER_FROM_USER_PREFIX, STEER_NO_EDGE_ERROR,
 } from "./agents/steer.js";
 export type { SteerRegistry } from "./agents/steer.js";
 

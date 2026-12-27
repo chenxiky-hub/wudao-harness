@@ -486,6 +486,9 @@ export function buildToolSet(opts: {
    *  task tool's foreground spawn sites register/settle through it; absent →
    *  no bookkeeping, every dispatch byte-identical. */
   readonly stopTree?: import("@wudao-org/core").StopTreeDispatchPort;
+  /** 2026-12-27 subagent-view — 子代理运行表登记盒（同一实例经
+   *  AgentDriverOptions.subagentTrackBox 到 driver）；缺席 → 零登记。 */
+  readonly subagentTrack?: { current?: import("../driver/subagent-tracker.js").SubagentTrackPort };
   /** M24: per-session spill directory for shell outputs truncated past
    *  the inline cap (<root>/.wudao/spill/<sessionId>). */
   readonly spillDir?: string;
@@ -976,6 +979,8 @@ export function buildToolSet(opts: {
     ...(opts.childMail ? { childMail: opts.childMail } : {}),
     // stop-tree: 前台派生登记口原样透传（缺省 → 任务工具零登记）。
     ...(opts.stopTree ? { stopTree: opts.stopTree } : {}),
+    // 2026-12-27 subagent-view: 子代理运行表登记盒原样透传（缺省 → 零登记）。
+    ...(opts.subagentTrack ? { subagentTrack: opts.subagentTrack } : {}),
     // M40 §2: plugin agents join the roster between builtins and workspace.
     ...(opts.agents?.pluginAgents ? { pluginAgents: opts.agents.pluginAgents } : {}),
     childToolsFor,

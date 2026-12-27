@@ -94,8 +94,10 @@ interface Harness {
   readonly tools: Record<string, Tool>;
 }
 
-function harness(model: ReturnType<typeof recordingModel>, extra?: { pilotProbe?: () => boolean; resolveModel?: never; defaultEffort?: string; pluginAgents?: readonly import("../src/agents/core-bind.js").RosterPluginAgent[] }): Harness {
-  const registry = createSessionRegistry();
+function harness(model: ReturnType<typeof recordingModel>, extra?: { pilotProbe?: () => boolean; resolveModel?: never; defaultEffort?: string; pluginAgents?: readonly import("../src/agents/core-bind.js").RosterPluginAgent[]; reportRepairRounds?: number }): Harness {
+  const registry = createSessionRegistry(
+    extra?.reportRepairRounds !== undefined ? { reportRepairRounds: extra.reportRepairRounds } : {},
+  );
   const task = createAgentsTaskTool({
     model,
     allTools: ALL_TOOLS,
@@ -309,7 +311,10 @@ describe("task tool — background + registry tools", () => {
       { role: "assistant", content: WORKER_REPORT({ note: "w1" }) },
       { role: "assistant", content: WORKER_REPORT({ note: "w2" }) },
     ]);
-    const h = harness(model);
+    // Default spawns now carry a child session, so a non-JSON report would
+    // engage the registry's repair round (a second model call). This test pins
+    // the spawn receipt + agent_await collection, not repair — opt out.
+    const h = harness(model, { reportRepairRounds: 0 });
     const r1 = await h.task.execute({ description: "worker one", prompt: "p1", role: "coder", background: true, reportSchema: REPORT_SCHEMA });
     expect(r1.isError).toBeFalsy();
     expect(r1.content).toContain("bg-1");

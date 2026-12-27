@@ -190,6 +190,12 @@ export function resumeEntries(messages: readonly AgentMessage[], sessionId: stri
   return buildResumeProjection(messages, sessionId).entries;
 }
 
+/** 2026-12-27 subagent-view — 子代理 transcript 投影（与主会话同一套
+ *  HistoryEntry 投影；去掉恢复分隔条）。 */
+export function projectSubagentHistory(messages: readonly AgentMessage[]): HistoryEntry[] {
+  return buildResumeProjection(messages, "subagent").entries.filter((e) => e.kind !== "divider");
+}
+
 // 118 报障修复（回合收据堆底）：resume 的交错读侧——收据不再尾部追加，而是
 // 按 JSONL 文件序插到各自回合的消息之后。锚点语义：afterMessageIndex = 该
 // 收据所属回合最后一条消息的序号（receiptAnchorsFromEntries 的文件位号 +

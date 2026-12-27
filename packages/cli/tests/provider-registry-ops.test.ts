@@ -341,6 +341,85 @@ describe("settingsDeleteProvider", () => {
   });
 });
 
+describe("settingsListModels — 草稿路径（2026-12-26 供应商编辑页重做）", () => {
+  beforeEach(() => {
+    seedRegistry({
+      "my-gw": { baseUrl: "https://gw.example.com/v1", defaultModel: "m-x" },
+      "anthropic": { baseUrl: "https://api.anthropic.com" },
+    });
+    rmSync(credentialsFilePath(env()), { force: true });
+  });
+
+  it("带 baseUrl 即草稿路径：不查 profile，未保存的 id 也能拉（OpenAI wire）", async () => {
+    const fetch = fakeFetch([{ status: 200, body: JSON.stringify({ data: [{ id: "m-a", context_length: 128000 }, { id: "m-b" }] }) }]);
+    const ops = makeOps({ fetchImpl: fetch.fn });
+    const r = await ops.settingsListModels("brand-new-gw", { baseUrl: "https://draft.example.com/v1", key: "sk-draft" });
+    expect(r).toEqual({ ok: true, models: [{ name: "m-a", contextLength: 128000 }, { name: "m-b" }] });
+    expect(fetch.calls[0]?.url).toBe("https://draft.example.com/v1/models");
+    expect(fetch.calls[0]?.authorization).toBe("Bearer sk-draft");
+    expect(fetch.calls[0]?.headers["x-api-key"]).toBeUndefined();
+  });
+
+  it("草稿路径 anthropic wire：/v1/models + x-api-key + anthropic-version + 双发 Bearer", async () => {
+    const fetch = fakeFetch([{ status: 200, body: JSON.stringify({ data: [{ id: "claude-x" }] }) }]);
+    const ops = makeOps({ fetchImpl: fetch.fn });
+    const r = await ops.settingsListModels("", { baseUrl: "https://ant.example.com", wire: "anthropic", key: "sk-ant" });
+    expect(r).toEqual({ ok: true, models: [{ name: "claude-x" }] });
+    expect(fetch.calls[0]?.url).toBe("https://ant.example.com/v1/models");
+    expect(fetch.calls[0]?.headers["x-api-key"]).toBe("sk-ant");
+    expect(fetch.calls[0]?.headers["anthropic-version"]).toBe("2023-06-01");
+    expect(fetch.calls[0]?.authorization).toBe("Bearer sk-ant");
+  });
+
+  it("草稿路径无 key 且非 keyless → no-key，不发请求", async () => {
+    const fetch = fakeFetch([]);
+    const ops = makeOps({ fetchImpl: fetch.fn });
+    const r = await ops.settingsListModels("", { baseUrl: "https://draft.example.com/v1" });
+    expect(r).toEqual({ ok: false, state: "no-key", message: expect.any(String) });
+    expect(fetch.calls.length).toBe(0);
+  });
+
+  it("草稿路径 keyless（本地服务）：无 key 也能拉，不带鉴权头", async () => {
+    const fetch = fakeFetch([{ status: 200, body: JSON.stringify({ data: [{ id: "llama3" }] }) }]);
+    const ops = makeOps({ fetchImpl: fetch.fn });
+    const r = await ops.settingsListModels("", { baseUrl: "http://localhost:11434/v1", keyless: true });
+    expect(r).toEqual({ ok: true, models: [{ name: "llama3" }] });
+    expect(fetch.calls[0]?.authorization).toBe("");
+    expect(fetch.calls[0]?.headers["x-api-key"]).toBeUndefined();
+  });
+
+  it("草稿路径失败分类同 testConnection：401 → auth，传输失败 → network", async () => {
+    const fetch = fakeFetch([
+      { status: 401, body: JSON.stringify({ error: { message: "bad key" } }) },
+      { reject: new Error("fetch failed") },
+    ]);
+    const ops = makeOps({ fetchImpl: fetch.fn });
+    const auth = await ops.settingsListModels("", { baseUrl: "https://draft.example.com/v1", key: "sk-x" });
+    expect(auth).toEqual({ ok: false, state: "auth", message: expect.stringContaining("Key 无效") });
+    const net = await ops.settingsListModels("", { baseUrl: "https://draft.example.com/v1", key: "sk-x" });
+    expect(net).toEqual({ ok: false, state: "network", message: expect.any(String) });
+  });
+
+  it("草稿路径 + provider 已存 Key：没粘 Key 时回落该 provider 的已存凭据（编辑态改 baseUrl 现拉）", async () => {
+    await saveProviderKey("my-gw", "stored-key", env());
+    const fetch = fakeFetch([{ status: 200, body: JSON.stringify({ data: [{ id: "m-stored" }] }) }]);
+    const ops = makeOps({ fetchImpl: fetch.fn });
+    const r = await ops.settingsListModels("my-gw", { baseUrl: "https://gw.example.com/v1" });
+    expect(r).toEqual({ ok: true, models: [{ name: "m-stored" }] });
+    expect(fetch.calls[0]?.authorization).toBe("Bearer stored-key");
+  });
+
+  it("原路径（无 baseUrl）不变：仍按 provider 查 profile + key ladder", async () => {
+    await saveProviderKey("my-gw", "file-key", env());
+    const fetch = fakeFetch([{ status: 200, body: JSON.stringify({ data: [{ id: "m-a" }] }) }]);
+    const ops = makeOps({ fetchImpl: fetch.fn });
+    const r = await ops.settingsListModels("my-gw");
+    expect(r).toEqual({ ok: true, models: [{ name: "m-a" }] });
+    expect(fetch.calls[0]?.url).toBe("https://gw.example.com/v1/models");
+    expect(fetch.calls[0]?.authorization).toBe("Bearer file-key");
+  });
+});
+
 describe("settingsListModels", () => {
   beforeEach(() => {
     seedRegistry({

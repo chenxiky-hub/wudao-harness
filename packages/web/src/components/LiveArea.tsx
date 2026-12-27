@@ -20,7 +20,7 @@
 // is the sparkle breathing star — the same 统一工作符号 the history cards use,
 // so both surfaces share ONE waiting glyph.
 import React from "react";
-import type { HistoryEntry, LiveBusyTool, LiveState } from "../protocol.js";
+import type { HistoryEntry, LiveBusyTool, LiveState, SubagentStatusWire } from "../protocol.js";
 import { StreamingMarkdown } from "../markdown.js";
 import { RunToolCallCard, busyToolHasCard } from "./ToolCallCard.js";
 import { AssistantReply } from "./AssistantReply.js";
@@ -87,7 +87,22 @@ export function LiveAnswer({ text }: { readonly text: string }): React.JSX.Eleme
   );
 }
 
-export function LiveArea({ live, history, onDetachTool }: { live: LiveState; history: readonly HistoryEntry[]; onDetachTool?: (callId: string) => void }): React.JSX.Element {
+/** 2026-12-27 终审 I4：运行中 task 卡的子代理实时进度——按 task 行的
+ *  summary（= description）匹配 running 子代理；lastTool/turns 皆空 → 无进度。 */
+function taskProgress(
+  t: LiveBusyTool,
+  subs: readonly SubagentStatusWire[] | undefined,
+): { readonly lastTool?: string; readonly turns?: number } | undefined {
+  if (t.name !== "task" || subs === undefined) return undefined;
+  const s = subs.find((x) => x.status === "running" && x.description === t.summary);
+  if (s === undefined || (s.lastTool === undefined && s.turns === undefined)) return undefined;
+  return {
+    ...(s.lastTool !== undefined ? { lastTool: s.lastTool } : {}),
+    ...(s.turns !== undefined ? { turns: s.turns } : {}),
+  };
+}
+
+export function LiveArea({ live, history, onDetachTool, subagents }: { live: LiveState; history: readonly HistoryEntry[]; onDetachTool?: (callId: string) => void; subagents?: readonly SubagentStatusWire[] }): React.JSX.Element {
   // The panel counts the TOOL events (the busyTools list) — reasoning and
   // answer ride the same timeline but are not tools. (会话流四修 Task6: the
   // steering queue's ⏳ lines retired — the ⏳ bubble at the history tail is
@@ -122,11 +137,18 @@ export function LiveArea({ live, history, onDetachTool }: { live: LiveState; his
               write_file 命中同 path edit 条目同理；计数照报总数（上方
               panel-count）。T5 评审修：map 的索引取自过滤前的原数组——
               dedup 掉前面的行时，幸存卡的键不再平移（不无谓重挂）。 */}
-          {events.map((t, i) =>
-            busyToolHasCard(t, history) ? null : (
-              <RunToolCallCard key={`${t.name}:${t.summary}:${i}`} tool={t} onDetach={onDetachTool} />
-            ),
-          )}
+          {events.map((t, i) => {
+            if (busyToolHasCard(t, history)) return null;
+            const progress = taskProgress(t, subagents);
+            return (
+              <RunToolCallCard
+                key={`${t.name}:${t.summary}:${i}`}
+                tool={t}
+                onDetach={onDetachTool}
+                {...(progress !== undefined ? { progress } : {})}
+              />
+            );
+          })}
         </div>
       </div>
       ) : null}

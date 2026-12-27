@@ -167,6 +167,8 @@ function chatColumn(over: Partial<Parameters<typeof ChatColumn>[0]> = {}): Param
     refreshGateStatus: noop,
     inputHistory: createInputHistory(),
     onInputHistory: noop,
+    // 2026-12-27 subagent-view — ChatColumn 新必填 prop：最小 SubagentView 夹具（主视图）。
+    subagentView: { subs: [], visible: [], selected: null, entries: [], select: noop, close: noop, send: noop },
     ...over,
   };
 }
@@ -470,7 +472,7 @@ describe("147 弧 E ⑤：侧栏排版三件", () => {
 // receipts：源文本级「没动坏」（InputBox 行纪律 + 高级面史区键稳定）
 // ---------------------------------------------------------------------------
 describe("147 弧 E：纪律回执", () => {
-  it("InputBox.tsx 行数纪律（棘轮，基线随弧显式重钉）：弧 E 净变 0；弧 G ③ 重钉 982→987；弧 L 重钉 987→989；弧 Q 重钉 989→1040；实心星弧 1040→1043", () => {
+  it("InputBox.tsx 行数纪律（棘轮，基线随弧显式重钉）：弧 E 净变 0；弧 G ③ 重钉 982→987；弧 L 重钉 987→989；弧 Q 重钉 989→1040；实心星弧 1040→1043；subagent-view 1043→1046", () => {
     const src = srcOf("components/InputBox.tsx");
     const lines = src.split("\n").length - (src.endsWith("\n") ? 1 : 0); // wc -l 语义
     // 982 = 弧 E 基线；987 = 弧 G ③ 基线（interrupt chip 块退役 -7、send 钮
@@ -480,7 +482,8 @@ describe("147 弧 E：纪律回执", () => {
     // 1040 = 弧 Q 基线（工具行窄列预算释放：TOOLS_NARROW_PX 常量 + 注、
     // ResizeObserver 侦测块 + 阈值推导/可达性/挂载面差异注、data-narrow
     // 挂点，净 +51——裁决史全在注里，见 arcQ 套件）。
-    expect(lines).toBeLessThanOrEqual(1043); // 1043=2026-12-24 实心星弧：BreathingStar 注释+filled 旗（+3）
+    // 1046 = 2026-12-27 subagent-view：attachDisabled prop（声明+注 2 行）+ onDrop 拒收 1 行（子代理视图禁附件）。
+    expect(lines).toBeLessThanOrEqual(1046); // 1046=2026-12-27 subagent-view：attachDisabled 禁附件（+3）
     expect(src).not.toMatch(/147 走查弧 E/); // 本弧不在该文件留痕
   });
 

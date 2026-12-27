@@ -1818,7 +1818,7 @@ const backgroundRegistryEval: EvalDefinition<{ workspaceRoot: string }, BgEvalEv
   async run(ctx) {
     // One scripted model serves both workers (call per child, in spawn order).
     const model = createRecordingModel([workerReportTurn("budget exhausted — raise max_turns to continue"), workerReportTurn("hit the turn fuse — resume with a higher budget")]);
-    const registry = createSessionRegistry();
+    const registry = createSessionRegistry({ reportRepairRounds: 0 }); // det-18 pins the grace-report contract: default spawn is now session'd → repair would add a 3rd scripted call
     const task = createAgentsTaskTool({
       model,
       allTools: workspaceTools(ctx.workspaceRoot),

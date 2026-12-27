@@ -757,3 +757,15 @@ button.menu-item {
 .planboard .label { color: var(--accent); font-weight: var(--fw-strong); }
 .planboard .body { white-space: pre-wrap; margin: var(--sp-1) 0 var(--sp-2); }
 
+
+/* 2026-12-27 subagent-view Task 7 — task 工具卡的子代理徽标 +「查看子代理」
+   行：徽标骑在 .head 内（id · role，caption 弱字 + 发丝描边）；按钮独立
+   一行在 head 之后（button 不能嵌 button），文字色走 accent、背景不实底
+   （不触动墨玉 §A2 的青玉实底配额）。 */
+.toolcard .subagent-badge { flex: none; padding: 0 var(--sp-1); border: 1px solid var(--hair-1); border-radius: var(--radius-sm); color: var(--text-2); font-size: var(--fs-caption); white-space: nowrap; }
+.toolcard .tc-subagent { padding: var(--sp-1) var(--sp-3); }
+.toolcard .open-subagent { border: 0; background: none; color: var(--accent); font-size: var(--fs-caption); cursor: pointer; padding: 0; }
+.toolcard .open-subagent:hover { text-decoration: underline; }
+
+/* 2026-12-27 终审 I4：运行中 task 卡的子代理实时进度行（lastTool · 第 N 轮）。 */
+.toolcard .tc-progress { padding: 0 var(--sp-3) var(--sp-2); color: var(--text-3); font-size: var(--fs-caption); }

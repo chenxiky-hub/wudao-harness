@@ -111,6 +111,12 @@ export function isVaultedMutation(o: Record<string, unknown>): boolean {
     case "schedulesSetEnabled":
     case "schedulesRunNow":
       return true;
+    // 2026-12-27 subagent-view — subagentSteer is a user-side write (steer a
+    // running child / resume a settled one's sidechain) — vaulted like the
+    // steerNow family so a mid-flap replay joins the original execution (the
+    // read twin subagentHistory stays un-vaulted).
+    case "subagentSteer":
+      return true;
     // 永续 v6 wave2（reef C1）：改进提案面的五个决策是写副作用（consent 起
     // 子代理+模型调用、activate 写规则文件）——vaulted 恰一次；list 是读，
     // 与 schedulesList 同形不 vault。

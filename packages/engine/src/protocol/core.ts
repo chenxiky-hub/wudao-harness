@@ -168,12 +168,32 @@ export type HistoryEntry =
       durationMs?: number;
       /** ω99-125：交付物文件卡——make_xlsx/make_pptx 收据的结构化一行由 driver 提取（名字门控，非通用嗅探）；缺省=老 server/老历史零变化。可选、append-only。 */
       file?: { readonly path: string; readonly name: string; readonly bytes: number };
+      /** 2026-12-27 subagent-view：task 工具条目携带的子代理身份（徽标 +
+       *  「查看子代理」入口）。可选、append-only。 */
+      subagent?: { readonly id: string; readonly role: string; readonly description: string };
     }
   | { kind: "edit"; path: string; oldString: string; newString: string }
   | { kind: "board"; done: number; total: number; lines: string[] }
   | { kind: "notice"; text: string; /** 0.3.7（0.3.6 反馈追修）：meta_note 全文（剥信封、保留换行）。可选、append-only——预览行截断/折叠丢信息时才携带，气泡渲染展开箭头。 */ detail?: string; /** 0.3.9（用户裁定）：模型可见的注入上下文置 true——回复卡形态渲染；胶囊专属 harness 内部状态（与模型上下文无关）。可选、append-only。 */ card?: boolean; /** 0.3.10（用户反馈：「系统注入」太笼统）：注入来源标注（如「SessionStart 钩子（startup）」「记忆召回」）——渲染为卡的署名；缺省回退「系统注入」。可选、append-only。 */ source?: string; /** ω99-216: #2（托付闭环·亲验改动）——回合净变更收据的轻摘要（HistoryChange；server 纯透传自动过境），会话改动面板的聚合数据源。可选、append-only：老历史缺省、老前端不读零变化；只进 UI 历史永不进模型上下文。 */ changes?: readonly HistoryChange[] }
   | { kind: "divider"; text: string }
   | { kind: "error"; text: string };
+
+/** 2026-12-27 subagent-view — 子代理运行表的一条（DriverStatus.subagents 的
+ *  元素；driver 内 SubagentTracker 的 wire 形状，protocol 为单一真相）。 */
+export interface SubagentStatusWire {
+  readonly id: string;
+  readonly role: string;
+  readonly description: string;
+  readonly sessionId: string;
+  readonly status: "running" | "done" | "failed" | "aborted";
+  readonly startedAt: number;
+  readonly settledAt?: number;
+  readonly lastTool?: string;
+  readonly turns?: number;
+  /** task 工具调用的 callId（t-1 / bg-1 派发 ID 之外的关联键）；可选、
+   *  append-only。 */
+  readonly callId?: string;
+}
 
 /** The state channel's full snapshot (PROTOCOL "state" — never history). */
 export interface DriverStatus {
@@ -271,6 +291,9 @@ export interface DriverStatus {
    *  Dream/refine landings stay visible while a face is open. Absent (old
    *  server / no workspace) = no signal, quiet — fetch-on-open bytes. */
   readonly memorySignature?: string;
+  /** 2026-12-27 subagent-view — 本会话的子代理运行表（tab 条 / 子代理视图
+   *  的数据源）。OPTIONAL：老 server 缺席 → tab 条不渲染（零噪音）。 */
+  readonly subagents?: readonly SubagentStatusWire[];
 }
 
 
@@ -573,8 +596,10 @@ export type ClientOp =
   /** Provider management §5: probe GET ${endpoint}/models through the target
    *  provider (a read — never vaulted). `key` tests an unsaved paste, absent
    *  → the resolved key (the testConnection ladder); the request key NEVER
-   *  echoes back — replies carry models/failure states only. */
-  | { op: "settingsListModels"; provider: string; key?: string }
+   *  echoes back — replies carry models/failure states only.
+   *  2026-12-26 供应商编辑页重做：带 `baseUrl` 即草稿路径（不查 profile——
+   *  未保存的新建供应商也能拉；wire/keyless 随表单走）；无 baseUrl 为原路径。 */
+  | { op: "settingsListModels"; provider?: string; key?: string; baseUrl?: string; wire?: string; keyless?: boolean }
   /** 2026-12-01 provider-page rebuild Task 8: mint one registry row from a
    *  local-service preset (the ＋Ollama / ＋vLLM row's data half). The id is
    *  de-duplicated driver-side (ollama / ollama-2 / …), so each call is a
@@ -640,6 +665,13 @@ export type ClientOp =
    *  P0-3（12-18 工作区=会话配置）：这是**显式改绑**通道（append agent_root
    *  + 移活根）——用户自由切换会话工作空间的入口，原语义保留。 */
   | { op: "agentRootSwitch"; path: string }
+  /** 2026-12-27 subagent-view — 读一个子代理的 transcript（读，不 vault）：
+   *  sidechain 文件投影成 HistoryEntry[]，cursor=消息数（前端判新内容）。 */
+  | { op: "subagentHistory"; id: string }
+  /** 2026-12-27 subagent-view — 用户给子代理发消息：运行中=steer（下一次
+   *  模型调用生效，[steer from user]）；已结束=resume 该 sidechain 起新一轮。
+   *  写副作用，vaulted（steerNow 同族）。 */
+  | { op: "subagentSteer"; id: string; text: string }
   /** M76-ux2 §8: the ctx hover's breakdown (PROTOCOL "ctxInfo") — read-only
    *  over live driver state; errors on an old server (the StatusBar falls
    *  back to the plain ctx segment). */

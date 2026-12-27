@@ -31,14 +31,19 @@ export { MAIL_CONTENT_MAX_CHARS } from "./mail.js";
 /** The model-visible attribution line: composed by the registry at submit
  *  time, never by the model (the unforgeable steering prefix). */
 export const STEER_FROM_PARENT_PREFIX = "[steer from parent]";
+/** The attribution line for a USER-originated steer (a human steering a child
+ *  directly), distinct from the model's message_child attribution. */
+export const STEER_FROM_USER_PREFIX = "[steer from user]";
 
 /** Typed refusal where no registry was wired into the tool (acceptance 3). */
 export const STEER_NO_EDGE_ERROR =
   "message_child unavailable: no agent registry wired into this tool — this loop has no background children to steer (a context the steer seam does not cover)";
 
-/** The formatted steering text the child's drain appends (registry-internal). */
-export function formatSteerText(content: string): string {
-  return `${STEER_FROM_PARENT_PREFIX}\n${content}`;
+/** The formatted steering text the child's drain appends (registry-internal).
+ *  `from` selects the attribution; default "parent" keeps the exact legacy bytes. */
+export function formatSteerText(content: string, from: "parent" | "user" = "parent"): string {
+  const prefix = from === "user" ? STEER_FROM_USER_PREFIX : STEER_FROM_PARENT_PREFIX;
+  return `${prefix}\n${content}`;
 }
 
 /** The per-child FIFO mailbox the registry owns (57's lane shape: submit at

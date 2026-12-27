@@ -33,6 +33,8 @@ import { BuddyShell } from "./BuddyShell.js";
 import { ConnectScreen } from "./ConnectScreen.js";
 // P5 T5.3 续（F2）外提：共享会话列（App.tsx 瘦身弧，纯搬家）。
 import { ChatColumn } from "./ChatColumn.js";
+// 2026-12-27 subagent-view — web 子代理视图状态（按 sessionId 分键）。
+import { useSubagentView } from "../use-subagent-view.js";
 // P5 T5.3 续（F2）外提：高级模式三栏面（App.tsx 瘦身弧，纯搬家）。
 import { AdvancedShell } from "./AdvancedShell.js";
 // P5 T5.3 续（F2）外提：弹框/覆盖层层（App.tsx 瘦身弧，纯搬家）。
@@ -372,6 +374,8 @@ export function App({ client }: { client: UiClient }): React.JSX.Element {
   // P5 T5.3 外提：/btw 旁问族（本地气泡 + 一键转正）在 use-side-lane.ts 的
   // useSideLane——解构名与渲染面原名一致，行为零变（弧 C：问正在看的会话）。
   const sideLane = useSideLane({ client, notify, sessionId: view.sessionId ?? undefined, onSubmit });
+  // 2026-12-27 subagent-view — 子代理 tab 条/视图/输入路由（view.sessionId 分键）。
+  const subagentView = useSubagentView({ client, sessionId: view.sessionId ?? null, subs: status?.subagents, notify });
 
   // P5 T5.3 外提：工作区双根族（panelRoot/agentRoot/bootRoot 镜像 + 连接期
   // agentRootStatus 读 + settle 盯哨 + 切换/保持两答）在 use-workspace-roots.ts
@@ -469,6 +473,7 @@ export function App({ client }: { client: UiClient }): React.JSX.Element {
       mentionArm={mentionArm} resumeRows={resumeRows} clearPending={clearPending}
       refreshGateStatus={refreshGateStatus}
       inputHistory={inputHistory} onInputHistory={setInputHistory}
+      subagentView={subagentView}
     />
   );
 

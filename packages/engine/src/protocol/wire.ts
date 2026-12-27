@@ -550,6 +550,12 @@ export function isRetryableMutation(op: ClientOp): boolean {
     case "schedulesSetEnabled":
     case "schedulesRunNow":
       return true;
+    // 2026-12-27 subagent-view — subagentSteer is a user-side write (steer a
+    // running child / resume a settled one's sidechain) — replayed/vaulted
+    // like the steerNow family so a mid-flap replay joins the original
+    // execution (the read twin subagentHistory stays un-vaulted).
+    case "subagentSteer":
+      return true;
     // 永续 v6 wave2（reef C1）：改进提案面的五个决策是写副作用（镜像服务端
     // isVaultedMutation——consent 起子代理、activate 写规则文件，恰一次）；
     // list 是读，不 retry。

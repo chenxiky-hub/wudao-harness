@@ -1,6 +1,7 @@
 // engine/protocol/ops —— op 回执类型族（settings/provider/file/panel/recap
 // 等读写的 reply 形状 + settingsSaveProvider 的 payload 构造；P5 T5.2 自
 // web/protocol-core.ts 尾段整体迁入，纯搬家零语义变更）。
+import type { HistoryEntry } from "./core.js";
 /** M57 §2: is this choice switchable in-session? Same provider only —
  *  baseURL + API key are provider-bound, everything else needs the restart
  *  (the picker disables those entries with the hint). Mirrors the driver's
@@ -362,6 +363,16 @@ export interface SideQuestionResult {
   readonly answer: string;
   readonly rounds: number;
 }
+
+/** 2026-12-27 subagent-view — subagentHistory 的回执。 */
+export type SubagentHistoryResult =
+  | { readonly ok: true; readonly entries: readonly HistoryEntry[]; readonly cursor: number }
+  | { readonly ok: false; readonly error: string };
+
+/** 2026-12-27 subagent-view — subagentSteer 的回执。 */
+export type SubagentSteerResult =
+  | { readonly ok: true; readonly mode: "steered" | "resumed" }
+  | { readonly ok: false; readonly error: string };
 
 /** workspace-ux B1 — the panelRootSet reply: the root now in effect (the
  *  tree-top switcher's label/tooltip source). */

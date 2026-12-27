@@ -209,104 +209,136 @@ describe("§2 单一表单 — the two doors are gone", () => {
   });
 });
 
-// --- the four model-editing paths (absorbed from ModelConfigModal) -------------
+// --- the model section (2026-12-26 供应商编辑页重做：表格 + 两独立按钮 + 多选) -----
 
-/** 用户指令 12-17：走菜单展开手动输入行（次级路径的标准入口——拉取菜单的
- *  「手动输入…」退路）。前置：拉取一次（fake client 秒回目录）。 */
+/** 手输行：独立「手动输入」按钮展开（2026-12-26：不再挂在拉取菜单里）。 */
 const openManualLane = async (h: Harness): Promise<void> => {
-  click(btnByText(h.container, "拉取模型"));
-  await flush();
-  click(btnByText(h.container, "手动输入…"));
+  click(btnByText(h.container, "手动输入"));
   await flush();
 };
 
-describe("§2 模型 — 拉取先行 / 手动退路 / 删除 / 保存载荷", () => {
-  // 用户指令 12-17 的地基钉：添加行默认退役——无模型时零空输入框在场，
-  // 只有「拉取模型」入口钮（有模型时同样退役，见下一钉）。
-  it("无模型时零空输入框在场——只显示「拉取模型」入口钮", async () => {
+/** 拉取候选面板：勾一个或多个 → 「添加所选（N）」。 */
+const pullCatalog = async (h: Harness): Promise<void> => {
+  click(btnByText(h.container, "拉取模型"));
+  await flush();
+};
+
+const candByName = (scope: HTMLElement, name: string): HTMLElement => {
+  const el = [...scope.querySelectorAll(".model-pull-opt")].find(
+    (o) => o.querySelector(".model-pull-opt-name")?.textContent === name,
+  );
+  if (el === undefined) throw new Error(`candidate ${name} missing`);
+  return el as HTMLElement;
+};
+
+describe("§2 模型 — 拉取 / 手动输入 / 多选添加 / 删除 / 保存载荷", () => {
+  it("无模型时零空输入框在场——表头 + 两个独立按钮（拉取模型 / 手动输入）", async () => {
     const h = await render(card({ models: [], defaultModel: "" }));
     expect(h.container.querySelector(".model-add")).toBeNull();
-    expect(h.container.querySelectorAll(".model-add input").length).toBe(0);
     expect(h.container.querySelector("input[aria-label='模型名称']")).toBeNull();
     expect(h.container.querySelector("input[aria-label='上下文窗口']")).toBeNull();
-    const entry = h.container.querySelector("button.model-pull-toggle") as HTMLButtonElement;
-    expect(entry).not.toBeNull();
-    expect(entry.textContent).toBe("拉取模型");
+    expect(h.container.querySelector(".model-empty")).not.toBeNull();
+    const pullBtn = h.container.querySelector("button.model-pull-toggle") as HTMLButtonElement;
+    expect(pullBtn).not.toBeNull();
+    expect(pullBtn.textContent).toBe("拉取模型");
+    expect(pullBtn.disabled).toBe(false);
+    const manualBtn = h.container.querySelector("button.model-manual-toggle") as HTMLButtonElement;
+    expect(manualBtn).not.toBeNull();
+    expect(manualBtn.textContent).toBe("手动输入");
   });
 
-  it("有模型时添加行同样默认退役——入口是「拉取模型」钮", async () => {
+  it("有模型时是表格：表头（模型名 / 上下文窗口）+ 行（name / ctx / ✕）", async () => {
     const h = await render(card());
+    const thead = h.container.querySelector(".model-thead") as HTMLElement;
+    expect(thead).not.toBeNull();
+    expect(thead.textContent).toContain("模型名");
+    expect(thead.textContent).toContain("上下文窗口");
+    expect(h.container.querySelectorAll(".model-row").length).toBe(1);
     expect(h.container.querySelector(".model-add")).toBeNull();
     expect(btnByText(h.container, "拉取模型")).toBeTruthy();
+    expect(btnByText(h.container, "手动输入")).toBeTruthy();
   });
 
-  it("manual add（次级路径）：菜单「手动输入…」展开手输行；＋ 成行且行收回", async () => {
+  it("manual add：独立「手动输入」按钮展开手输行；添加成行且行收回", async () => {
     const h = await render(card({ models: [], defaultModel: "" }));
     await openManualLane(h);
     type(h.container.querySelector(".model-add-name") as HTMLInputElement, "llama3.3:70b");
-    click(btnByText(h.container, "＋"));
+    click(btnByText(h.container, "添加"));
     await flush();
     expect(h.container.querySelectorAll(".model-row").length).toBe(1);
     expect((h.container.querySelector(".model-row .model-row-name") as HTMLInputElement).value).toBe("llama3.3:70b");
-    // 提交后收回：添加行随提交退场（用户指令 12-17 的「然后再展示在已添加
-    // 模型中」——加完就回拉取先行的默认形）。
     expect(h.container.querySelector(".model-add")).toBeNull();
   });
 
-  it("拉取模型 opens the catalog menu; picking a candidate appends the row DIRECTLY (its contextLength rides)", async () => {
-    const h = await render(card({ models: [], defaultModel: "" }));
-    click(btnByText(h.container, "拉取模型"));
-    await flush();
-    expect(h.container.querySelector(".model-pull-menu")).not.toBeNull();
-    // 用户指令 12-17：菜单含「手动输入…」退路（次级路径不丢）。
-    expect(btnByText(h.container, "手动输入…")).toBeTruthy();
-    // The catalog renders; the configured set is the LIVE rows (empty here).
-    const opts = [...h.container.querySelectorAll(".model-pull-menu .model-pull-opt")] as HTMLButtonElement[];
-    expect(opts.map((o) => o.querySelector(".model-pull-opt-name")?.textContent)).toEqual([
-      "qwen3:8b",
-      "qwen3:32b",
-      "llama3.3:70b",
-    ]);
-    click(opts[2] as HTMLElement); // llama3.3:70b — the catalog carries 131072
-    await flush();
-    // 选候选即成行——不经添加行、不再需要 ＋（contextLength 直接随行）。
-    expect(h.container.querySelectorAll(".model-row").length).toBe(1);
-    expect((h.container.querySelector(".model-row .model-row-name") as HTMLInputElement).value).toBe("llama3.3:70b");
-    expect((h.container.querySelector(".model-row .model-row-ctx") as HTMLInputElement).value).toBe("131072");
-    // 菜单随选中收起。
-    expect(h.container.querySelector(".model-pull-menu")).toBeNull();
+  it("手动输入重名拦截：已配置的名字 → 添加禁用 + 错因行点名", async () => {
+    const h = await render(card()); // card carries qwen3:8b
+    await openManualLane(h);
+    type(h.container.querySelector(".model-add-name") as HTMLInputElement, "qwen3:8b");
+    expect(btnByText(h.container, "添加").disabled).toBe(true);
+    const hint = h.container.querySelector(".model-add-hint");
+    expect(hint?.textContent).toContain("该名称已配置");
+    expect(hint?.textContent).toContain("qwen3:8b");
+    type(h.container.querySelector(".model-add-name") as HTMLInputElement, "qwen3:32b");
+    expect(btnByText(h.container, "添加").disabled).toBe(false);
+    expect(h.container.querySelector(".model-add-hint")).toBeNull();
   });
 
-  it("pull menu marks already-configured models disabled + 「已配置」(pin restored from the deleted modal test)", async () => {
-    // model-config-modal.test.tsx pinned this and its replacement did not:
-    // pulling /models on a row that already carries qwen3:8b must NOT let the
-    // user add it twice — the option is disabled and tagged.
-    const h = await render(card()); // card carries qwen3:8b already
-    click(btnByText(h.container, "拉取模型"));
+  it("拉取模型：候选面板多选——勾两个 → 「添加所选（2）」→ 两行成行、面板收起、contextLength 随行", async () => {
+    const h = await render(card({ models: [], defaultModel: "" }));
+    await pullCatalog(h);
+    expect(h.container.querySelector(".model-pull-panel")).not.toBeNull();
+    const names = [...h.container.querySelectorAll(".model-pull-opt .model-pull-opt-name")].map((n) => n.textContent);
+    expect(names).toEqual(["qwen3:8b", "qwen3:32b", "llama3.3:70b"]);
+    // 未勾选时「添加所选（0）」禁用。
+    const addBtn = () => h.container.querySelector("button.model-add-selected") as HTMLButtonElement;
+    expect(addBtn().disabled).toBe(true);
+    expect(addBtn().textContent).toBe("添加所选（0）");
+    click(candByName(h.container, "qwen3:32b").querySelector("input[type=checkbox]") as HTMLInputElement);
+    click(candByName(h.container, "llama3.3:70b").querySelector("input[type=checkbox]") as HTMLInputElement);
+    expect(addBtn().disabled).toBe(false);
+    expect(addBtn().textContent).toBe("添加所选（2）");
+    click(addBtn());
     await flush();
-    const opts = [...h.container.querySelectorAll(".model-pull-menu .model-pull-opt")] as HTMLButtonElement[];
-    const names = opts.map((o) => o.querySelector(".model-pull-opt-name")?.textContent);
-    const byName = new Map(names.map((n, i) => [n, opts[i]!]));
-    expect(byName.get("qwen3:8b")?.disabled).toBe(true);
-    expect(byName.get("qwen3:8b")?.querySelector(".model-pull-opt-tag")?.textContent).toBe("已配置");
-    // A not-yet-configured entry stays pickable and untagged.
-    expect(byName.get("llama3.3:70b")?.disabled).toBe(false);
-    expect(byName.get("llama3.3:70b")?.querySelector(".model-pull-opt-tag")).toBeNull();
+    expect(h.container.querySelectorAll(".model-row").length).toBe(2);
+    const namesOut = [...h.container.querySelectorAll(".model-row .model-row-name")].map((n) => (n as HTMLInputElement).value);
+    expect(namesOut).toEqual(["qwen3:32b", "llama3.3:70b"]);
+    // contextLength 随行（catalog 里 llama3.3:70b 带 131072；qwen3:32b 无 → 空）。
+    const ctxOut = [...h.container.querySelectorAll(".model-row .model-row-ctx")].map((n) => (n as HTMLInputElement).value);
+    expect(ctxOut).toEqual(["", "131072"]);
+    // 添加后面板收起。
+    expect(h.container.querySelector(".model-pull-panel")).toBeNull();
+  });
+
+  it("候选面板：已添加的置灰 + 「已添加」；没给上下文长度的候选显示「—」（不编造数字）", async () => {
+    const h = await render(card()); // card carries qwen3:8b
+    await pullCatalog(h);
+    const have = candByName(h.container, "qwen3:8b");
+    expect((have.querySelector("input[type=checkbox]") as HTMLInputElement).disabled).toBe(true);
+    expect(have.querySelector(".model-pull-opt-tag")?.textContent).toBe("已添加");
+    const fresh = candByName(h.container, "qwen3:32b"); // no contextLength in CATALOG
+    expect(fresh.querySelector(".model-pull-opt-ctx")?.textContent).toBe("—");
+    expect(fresh.querySelector(".model-pull-opt-tag")).toBeNull();
+    expect((fresh.querySelector("input[type=checkbox]") as HTMLInputElement).disabled).toBe(false);
+  });
+
+  it("拉取再点收起候选（「收起候选」）", async () => {
+    const h = await render(card({ models: [], defaultModel: "" }));
+    await pullCatalog(h);
+    expect(h.container.querySelector(".model-pull-panel")).not.toBeNull();
+    expect(btnByText(h.container, "收起候选")).toBeTruthy();
+    click(btnByText(h.container, "收起候选"));
+    await flush();
+    expect(h.container.querySelector(".model-pull-panel")).toBeNull();
   });
 
   it("saving a preset row with NO defaultModel echoes the FIRST model row as defaultModel", async () => {
-    // The preset mint leaves defaultModel absent; the resolver falls back to
-    // catalog[0]. The form's row order is the user's preference order, so a
-    // save must materialize it — otherwise reordering rows in the form would
-    // never change the default.
     const h = await render(card({ models: [], defaultModel: "" }));
     await openManualLane(h);
     type(h.container.querySelector(".model-add-name") as HTMLInputElement, "alpha-model");
-    click(btnByText(h.container, "＋"));
-    // 第二条经同一菜单退路（提交后手输行已收回）。
+    click(btnByText(h.container, "添加"));
     await openManualLane(h);
     type(h.container.querySelector(".model-add-name") as HTMLInputElement, "beta-model");
-    click(btnByText(h.container, "＋"));
+    click(btnByText(h.container, "添加"));
     await flush();
     click(btnByText(h.container, "保存"));
     await flush();
@@ -316,21 +348,17 @@ describe("§2 模型 — 拉取先行 / 手动退路 / 删除 / 保存载荷", (
   });
 
   it("deleting the row that WAS the default makes the next surviving row the default (no dangling model)", async () => {
-    // Before the membership check the saved default survived a row deletion:
-    // the registry then ran a model the endpoint no longer offers — a 404 the
-    // user cannot explain from the form they just edited.
     const h = await render(card({
       models: [{ name: "alpha-model" }, { name: "beta-model" }],
       defaultModel: "alpha-model",
     }));
-    // Remove the first (default) row.
     click(h.container.querySelectorAll(".model-row .model-remove")[0] as HTMLButtonElement);
     await flush();
     click(btnByText(h.container, "保存"));
     await flush();
     const payload = (h.client["settingsSaveProvider"]!.mock.calls as unknown as [string, Record<string, unknown>][])[0]?.[1];
     expect(payload?.["models"]).toEqual([{ name: "beta-model" }]);
-    expect(payload?.["defaultModel"]).toBe("beta-model"); // moved to the survivor
+    expect(payload?.["defaultModel"]).toBe("beta-model");
   });
 
   it("a default that is STILL in the catalog is preserved verbatim (no gratuitous rewrite)", async () => {
@@ -344,18 +372,19 @@ describe("§2 模型 — 拉取先行 / 手动退路 / 删除 / 保存载荷", (
     expect(payload?.["defaultModel"]).toBe("beta-model");
   });
 
-  it("I1 key ladder: a PASTED key rides the /models pull (unsaved paste tests itself)", async () => {
-    // Deleted with model-config-modal.test.tsx and not re-pinned anywhere:
-    // the pull must forward the typed-but-unsaved key, or a user who pastes a
-    // key and immediately pulls would probe with the STORED (wrong) one.
+  it("I1 key ladder: a PASTED key rides the /models pull (草稿 opts：key + baseUrl + wire 随表单)", async () => {
     const h = await render(card({ models: [], defaultModel: "" }));
     type(h.container.querySelector("input.key-input") as HTMLInputElement, "sk-pasted-unsaved");
     click(btnByText(h.container, "拉取模型"));
     await flush();
-    expect(h.client["settingsListModels"]).toHaveBeenCalledWith("ollama", { key: "sk-pasted-unsaved" });
+    expect(h.client["settingsListModels"]).toHaveBeenCalledWith("ollama", {
+      key: "sk-pasted-unsaved",
+      baseUrl: "http://localhost:11434/v1",
+      keyless: true,
+    });
   });
 
-  it("pull failure degrades — the error renders in place AND the menu keeps the 「手动输入…」 escape", async () => {
+  it("pull failure degrades — the error renders in place; 手动输入 仍可用（独立按钮，不受拉取失败影响）", async () => {
     const h = await render(card({ models: [], defaultModel: "" }), {
       opts: { listModels: { ok: false, state: "missing-key", message: "未配置 API Key" } },
     });
@@ -365,12 +394,11 @@ describe("§2 模型 — 拉取先行 / 手动退路 / 删除 / 保存载荷", (
     expect(err).not.toBeNull();
     expect(err?.getAttribute("data-state")).toBe("missing-key");
     expect(err?.textContent).toContain("未配置 API Key");
-    // 用户指令 12-17：拉取失败（端点无 /models）时菜单给「手动输入…」退路
-    // ——能力不丢；手输行照常可用。
-    click(btnByText(h.container, "手动输入…"));
-    await flush();
+    expect(btnByText(h.container, "重试")).toBeTruthy();
+    // 手动输入独立按钮仍在场，照常可用。
+    await openManualLane(h);
     type(h.container.querySelector(".model-add-name") as HTMLInputElement, "manual-model");
-    expect(btnByText(h.container, "＋").disabled).toBe(false);
+    expect(btnByText(h.container, "添加").disabled).toBe(false);
   });
 
   it("row delete: the row's ✕ removes it", async () => {
@@ -521,27 +549,30 @@ describe("preserved rows", () => {
   });
 });
 
-// 2026-12-03 §1 — 弹框三段式结构钉（Task 9）。jsdom 无布局：可钉的是 DOM
-// 结构本身——.provider-detail 变成「体 (.pvd-body，唯一滚动区) + 尾
-// (.pvd-foot，恒可见)」两段，保存/取消 在尾里、绝不嵌在滚动区里（否则
-// 小窗里尾会被长模型列表顶出视口，保存不可达）。
-describe("2026-12-03 §1 — 三段式：尾在滚动区外", () => {
-  it("保存/取消 在 .pvd-foot 内，且不嵌在 .pvd-body（唯一滚动区）里", async () => {
+// 2026-12-26 供应商编辑页重做 — 整页编辑布局钉。弹窗三段式（.pvd-body 唯一
+// 滚动区 + .pvd-foot 恒可见）退役：整页布局下 .detail-body 是表单体（页面
+// 自身滚动）、.detail-foot 是页脚提交排。
+describe("2026-12-26 — 整页编辑：表单体与页脚提交排", () => {
+  it("保存/取消 在 .detail-foot 内；表单组在 .detail-body 内（不再有 .pvd-body/.pvd-foot）", async () => {
     const h = await render(card());
-    const body = h.container.querySelector(".pvd-body") as HTMLElement | null;
-    const foot = h.container.querySelector(".pvd-foot") as HTMLElement | null;
+    expect(h.container.querySelector(".pvd-body")).toBeNull();
+    expect(h.container.querySelector(".pvd-foot")).toBeNull();
+    const body = h.container.querySelector(".detail-body") as HTMLElement | null;
+    const foot = h.container.querySelector(".detail-foot") as HTMLElement | null;
     expect(body).not.toBeNull();
     expect(foot).not.toBeNull();
-    // 尾里有完整的提交排：保存 + 取消。
     expect(foot!.querySelector("button.detail-save")).not.toBeNull();
     expect(foot!.querySelector("button.detail-cancel")).not.toBeNull();
-    // 结构律：滚动区不含提交排（contains 抓嵌套，不只是直接子级）。
     expect(body!.contains(foot!)).toBe(false);
-    expect(body!.querySelector("button.detail-save")).toBeNull();
-    expect(body!.querySelector("button.detail-cancel")).toBeNull();
-    // 表单组在滚动区里（体确实承载了会溢出的内容）。
     expect(body!.querySelectorAll(".detail-group").length).toBeGreaterThan(0);
     expect(body!.querySelector(".model-manager")).not.toBeNull();
+  });
+
+  it("头行有「← 返回」（新建态与编辑态都在场）", async () => {
+    const edit = await render(card());
+    expect(btnByText(edit.container, "← 返回")).toBeTruthy();
+    const create = await render(null, { draftId: "new-back" });
+    expect(btnByText(create.container, "← 返回")).toBeTruthy();
   });
 });
 
@@ -550,7 +581,7 @@ describe("2026-12-03 §1 — 三段式：尾在滚动区外", () => {
 // 滚顶的调用面靠在 .pvd-body 元素上装一个 spy 函数来钉。
 describe("2026-12-03 Task 10 — 保存滚顶 / 测试结果固定槽 / 拉取菜单限高", () => {
   const spyScrollTo = (scope: HTMLElement): ReturnType<typeof vi.fn> => {
-    const body = scope.querySelector(".pvd-body") as HTMLElement | null;
+    const body = scope.querySelector(".detail-body") as HTMLElement | null;
     expect(body).not.toBeNull();
     const scrollTo = vi.fn();
     body!.scrollTo = scrollTo as unknown as HTMLElement["scrollTo"];
@@ -590,9 +621,9 @@ describe("2026-12-03 Task 10 — 保存滚顶 / 测试结果固定槽 / 拉取�
     expect(decl(".test-result-slot", "min-height")).toBe("2.5rem");
   });
 
-  it("拉取菜单限高自带滚动（16rem 帽，OpenRouter 级目录不撑爆弹框）", () => {
-    expect(decl(".model-pull-menu", "max-height")).toBe("16rem");
-    expect(decl(".model-pull-menu", "overflow-y")).toBe("auto");
+  it("拉取候选面板限高自带滚动（15rem 帽，OpenRouter 级目录不撑爆整页）", () => {
+    expect(decl(".model-pull-list", "max-height")).toBe("15rem");
+    expect(decl(".model-pull-list", "overflow-y")).toBe("auto");
   });
 });
 
@@ -633,13 +664,13 @@ describe("弧 G ④ — 模型行无「当前/使用/☆ 设为默认」——�
 // Task 5 删 .model-row-state 后模板若仍四轨：✕ 被顶进 9rem 第三轨起始、
 // 1.9rem 末轨全空（错位 + ~10rem 死空间）。grid-template-columns 声明整值
 // 钉死三轨，防回潮；添加行同模板、按钮簇起轨随迁 2/-1。
-describe("弧 G 终审修 — 模型行/添加行三轨模板（无 9rem 死轨）", () => {
-  it("decl 钉：.model-row / .model-add 模板整值三轨", () => {
-    expect(decl(".model-row", "grid-template-columns")).toBe("minmax(0, 1fr) 8rem 1.9rem");
-    expect(decl(".model-add", "grid-template-columns")).toBe("minmax(0, 1fr) 8rem 1.9rem");
+describe("2026-12-26 — 模型表格 / 手输行模板（整页宽度，9rem ctx 列）", () => {
+  it("decl 钉：.model-table .model-row 模板（1fr / 9rem / 1.9rem），表头同模板", () => {
+    expect(decl(".model-table .model-row", "grid-template-columns")).toBe("minmax(0, 1fr) 9rem 1.9rem");
+    expect(decl(".model-thead", "grid-template-columns")).toBe("minmax(0, 1fr) 9rem 1.9rem");
   });
 
-  it("decl 钉：拉取/＋ 按钮簇起轨 2（三轨下占 ctx+✕ 两轨宽，自动排次行）", () => {
-    expect(decl(".model-add-actions", "grid-column")).toBe("2 / -1");
+  it("decl 钉：.model-add 手输行模板（1fr / 9rem / 添加 / 取消）", () => {
+    expect(decl(".model-add", "grid-template-columns")).toBe("minmax(0, 1fr) 9rem auto auto");
   });
 });

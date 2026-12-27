@@ -45,7 +45,7 @@ import { modeLabel, type Mode } from "../services/permission.js";
 // the permission pipeline's own receipt machinery (see approval-gate.ts).
 import { createApprovalGateState } from "../services/approval-gate.js";
 import type { Sidecar } from "../services/sidecar.js";
-import { resumeEntries, resumeEntriesAnchored, receiptAnchorsFromEntries, receiptNoticesFromEntries, rebaseAnchorsToWindow, chainFileIndexesFromEntries } from "./resume.js";
+import { resumeEntries, resumeEntriesAnchored, receiptAnchorsFromEntries, receiptNoticesFromEntries, rebaseAnchorsToWindow, chainFileIndexesFromEntries, projectSubagentHistory } from "./resume.js";
 import type { ReceiptAnchor } from "./resume.js";
 import { parseReplCommand, FIND_TUI_ONLY_NOTICE } from "../services/repl-commands.js";
 import { listSlashCommands } from "../services/slash-commands.js";
@@ -311,6 +311,8 @@ import {
   replaySessionModelLive, replaySessionMode, sessionRootFromEntries,
   type SessionRuntime, type SessionRuntimeFields,
 } from "./session-runtime.js";
+// 2026-12-27 subagent-view — 子代理运行表（status.subagents 的数据源）。
+import { createSubagentTracker } from "./subagent-tracker.js";
 
 export function createAgentDriver(opts: AgentDriverOptions): AgentDriver {
   // Runtime-mutable truth (the hook's refs). The snapshot objects handed out
@@ -682,8 +684,13 @@ export function createAgentDriver(opts: AgentDriverOptions): AgentDriver {
   };
   // Every id change routes through here so the optional hook box never goes stale.
   const setSessionId = (id: string, runtime?: SessionRuntimeFields): void => {
+    // 2026-12-27 subagent-view 评审修 1/2：子代理运行表会话态——id 轮换清空
+    // （同 id /switch 分支保留）。silent 清且在 swap 之前：swap 内部会 emit；
+    // 各轮换调用方随后的 emit 发落定帧（绝不发「新 id + 旧 runtime」中间帧）。
+    const rotated = id !== sessionId;
     sessionId = id;
     if (sessionIdBox !== undefined) sessionIdBox.current = id;
+    if (rotated) subagentTracker.clear({ silent: true });
     // fix-round-1（Task 2 High，2f2e91aa 移植）：缓存状态快照不得活过 id 轮换。getStatus()
     // 是 cache-then-serve（emit() 才重建快照）——轮换后、下一次 emit 前的帧
     // 时刻读取（reset 发射内的采样）会拿到旧 id 的快照。置 null 走惰性重建
@@ -1161,6 +1168,8 @@ export function createAgentDriver(opts: AgentDriverOptions): AgentDriver {
       // store is never touched here; absent until some knowledge seam lands a
       // value, and forever on a storeless stub driver).
       ...(memorySig.current() !== undefined ? { memorySignature: memorySig.current() } : {}),
+      // 2026-12-27 subagent-view: 子代理运行表（空表缺席——零噪音）。
+      ...(subagentTracker.list().length > 0 ? { subagents: subagentTracker.list() } : {}),
       // 113-B3: the quota-parked face (absent = not parked; a run start clears).
       ...(parked !== null ? { parked } : {}),
     };
@@ -1425,6 +1434,10 @@ export function createAgentDriver(opts: AgentDriverOptions): AgentDriver {
   // 「停树 + 停干净 + 对账」。不接线宿主（无 stopTreeBox）时树里只有根，
   // 每条停止臂的执行逐字节与旧路径一致。
   const stopTree = new StopCoordinator();
+  // 2026-12-27 subagent-view — 子代理运行表（status.subagents 的数据源）。
+  // 注入的 tracker（测试直注）优先；缺省自建并挂 onChange → emit（状态帧随变）。
+  const subagentTracker = o.subagentTracker ?? createSubagentTracker({ onChange: () => emit() });
+  if (o.subagentTrackBox !== undefined) o.subagentTrackBox.current = subagentTracker;
   if (o.stopTreeBox !== undefined) {
     // 武装一次（树跨 run 存续：run N 的 detached 孩子在 run N+1 期间仍该被
     // 停）。属主链凭据 = 派生时刻的 live sessionId——会话中途轮换后旧边自
@@ -2466,6 +2479,14 @@ export function createAgentDriver(opts: AgentDriverOptions): AgentDriver {
               // rows by this key; without it a delta cannot find its call.
               const busyTool = { name: ev.toolName, summary, callId: ev.toolCallId };
               busyEntries.set(ev.toolCallId, busyTool);
+              // 2026-12-27 subagent-view Task 7：task 派发期间把 callId 挂到
+              // tracker 端口上——task-tool 的 execute 同步读它，把子代理
+              // 登记的 toolCallId 与本次 task 调用对上（finished 时据此挂
+              // subagent 身份到 tool 条目）。
+              if (ev.toolName === "task") {
+                const port = o.subagentTrackBox?.current;
+                if (port !== undefined) port.currentToolCallId = ev.toolCallId;
+              }
               live = { ...live, busyTools: [...live.busyTools, busyTool] };
               emit();
               // History entries must be complete when pushed: Ink 7's <Static>
@@ -2517,6 +2538,12 @@ export function createAgentDriver(opts: AgentDriverOptions): AgentDriver {
             }
             case "tool_call_finished": {
               runToolCalls += 1;
+              // 2026-12-27 subagent-view Task 7：task 调用收口——清掉 tracker
+              // 端口的 currentToolCallId（started 时置；防下一轮误读旧值）。
+              if (toolMeta.get(ev.toolCallId)?.name === "task") {
+                const port = o.subagentTrackBox?.current;
+                if (port !== undefined) port.currentToolCallId = undefined;
+              }
               // 弧 δ: the backgrounded close — the row converts to a receipt
               // notice (the truth-point receipt; the real result lands later
               // through the lane). No tool entry: nothing settled yet.
@@ -2597,6 +2624,12 @@ export function createAgentDriver(opts: AgentDriverOptions): AgentDriver {
                   // web's file card.
                   // Errors never carry it (失败卡没有交付物可定位).
                   const file = ev.isError ? undefined : extractFileReceipt(meta.name, ev.result);
+                  // 2026-12-27 subagent-view Task 7：task 条目带子代理身份
+                  // （徽标 +「查看子代理」入口）——tracker 按 callId 查
+                  // （Task 3 byToolCallId + Task 4 登记携带 toolCallId）。
+                  const subagentInfo = meta.name === "task" && !ev.isError
+                    ? (() => { const s = subagentTracker.byToolCallId(ev.toolCallId); return s === undefined ? undefined : { id: s.id, role: s.role, description: s.description }; })()
+                    : undefined;
                   // Normal tool entry (no diff was shown)
                   appendHistory({
                     kind: "tool",
@@ -2607,6 +2640,7 @@ export function createAgentDriver(opts: AgentDriverOptions): AgentDriver {
                     // ω-5b (I21): slow-tool telemetry rides the history receipt.
                     ...(ev.durationMs !== undefined ? { durationMs: ev.durationMs } : {}),
                     ...(file !== undefined ? { file } : {}),
+                    ...(subagentInfo !== undefined ? { subagent: subagentInfo } : {}),
                   });
                 }
                 // If diffShown && !isError, stay silent (diff already shown)
@@ -5502,6 +5536,29 @@ export function createAgentDriver(opts: AgentDriverOptions): AgentDriver {
     async recap(id: string, sinceMark: number, sinceTs?: number): Promise<RecapPayload | undefined> {
       // 内核架构弧 P3：车道族外提 driver/lanes.ts（纯搬家）。
       return recapFn(id, sinceMark, sinceTs);
+    },
+    // 2026-12-27 subagent-view — 两个子代理 op 的 driver 半边。
+    // subagentHistory：tracker 查条目 → 读 sidechain → 投影成 HistoryEntry[]
+    // （cursor = 消息数，前端判新内容）。读面零写。
+    async subagentHistory(id: string) {
+      const entry = subagentTracker.get(id);
+      if (entry === undefined) return { ok: false as const, error: `unknown subagent "${id}"` };
+      const store = sessionStore ?? (o.workspaceRoot !== undefined ? createJsonlSessionStore(join(o.workspaceRoot, ".wudao", "sessions")) : undefined);
+      if (store === undefined) return { ok: false as const, error: "no session store" };
+      const entries = await store.loadSidechainEntries(entry.sessionId);
+      const messages = entries.filter((e): e is AgentMessage => "role" in e);
+      return { ok: true as const, entries: projectSubagentHistory(messages), cursor: messages.length };
+    },
+    // subagentSteer：tracker.steer 分两路（running → steer 回调；settled →
+    // followUp resume）——未知 id / 无通道的错转成 ok:false（op 回执联合）。
+    async subagentSteer(id: string, text: string) {
+      try {
+        const mode = subagentTracker.steer(id, text);
+        emit();
+        return { ok: true as const, mode };
+      } catch (e) {
+        return { ok: false as const, error: e instanceof Error ? e.message : String(e) };
+      }
     },
     // M74-ide §1: the file-panel data ops. workspace-ux B1: both resolve
     // against panelRoot — the PANEL's view root, not the agent's workspace

@@ -61,13 +61,7 @@ export function summarizeToolCall(toolName: string, input: Record<string, unknow
     // 顿号并列），drag=(x1, y1)→(x2, y2)。
     case "computer_type": return summarizeTypedText(get("text"));
     case "computer_key": return get("key");
-    case "computer_click": {
-      const x = input["x"];
-      const y = input["y"];
-      return typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y)
-        ? `(${x}, ${y})` // 与 computer_click 自身回执同格式
-        : ""; // 坐标缺席/非数值不编造位置
-    }
+    case "computer_click": return summarizeClick(input["x"], input["y"]);
     case "computer_scroll": return summarizeScroll(input["dy"], input["dx"]);
     case "computer_drag": {
       const { startX, startY, endX, endY } = input;
@@ -94,6 +88,9 @@ export function summarizeToolCall(toolName: string, input: Record<string, unknow
     }
     case "screen_capture": return "全屏";
     case "app_list": return "列表";
+    // 2026-12-27 subagent-view：task 工具的一行摘要 = description（子代理
+    // 任务描述——busy 行/转录卡/子代理 tab 的「干了什么」）。
+    case "task": return get("description");
     // ω99-236: the twelve doc cases (read/append/replace × xlsx/docx/pptx +
     // the make trio's empties) moved to the roster map consulted at the
     // function head — docSuiteSummarizers in doc-suite.ts (对象形注释链随
@@ -128,6 +125,16 @@ function summarizeScroll(dy: unknown, dx: unknown): string {
     else if (dx < 0) parts.push(`向左 ${-dx} 像素`);
   }
   return parts.join("、");
+}
+
+/** computer_click 的坐标摘要：`(x, y)`（与 click 自身回执同格式）；
+ *  坐标缺席/非数值不编造位置。2026-12-27 subagent-view Task 7：为保
+ *  summarizeToolCall 的 cyclomatic complexity ≤ 40 而自 switch 外提
+ *  （行为逐字节不变——原内联 if 逐字搬入）。 */
+function summarizeClick(x: unknown, y: unknown): string {
+  return typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y)
+    ? `(${x}, ${y})`
+    : "";
 }
 
 export function truncate(s: string, n: number): string {

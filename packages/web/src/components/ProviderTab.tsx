@@ -37,11 +37,9 @@
 // 均为纯信息维护面；one click on a row opens the detail modal. Draft +
 // invalid rows stay on the old card DOM (provider-row-special), the minority
 // cases outside the grid.
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { DriverStatus, ProviderCard, SettingsStatus, UiClient } from "../protocol.js";
-import { useFocusTrap } from "../use-focus-trap.js";
 import { ProviderDetail } from "./ProviderDetail.js";
-import { imeEnd, imeStart, imeSwallows, type ImeGuardState } from "./ime-guard.js";
 import type { NoticeVariant } from "../notice-variant.js";
 
 /** The card's models: the /model matrix rows for this provider + the
@@ -131,26 +129,13 @@ export function ProviderTab({
   // §6 T4: the search box, the selected card. iter5: the add flow's draft
   // flag — true while the blank lead card + the create form are up (the draft
   // itself is client-side only; ProviderDetail's create mode owns its fields).
-  // 0.3.38: detailOpen gates the pvd MODAL — selection alone no longer paints
-  // a detail column (there is none); a card click SELECTS and OPENS.
+  // 2026-12-26 供应商编辑页重做：弹窗 → 设置页内整页跳转。detailOpen 现在
+  // 门控「整页编辑态」：列表与编辑页互斥渲染（列表点一行或「＋ 添加供应商」
+  // → 整页切到编辑页；头行「← 返回」回来）。
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draftNew, setDraftNew] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
-  // ω99-305: the family focus-pull（145 下弧 focus trap 续）— the pvd card's Esc rides an element-level
-  // onKeyDown, which only fires while focus is INSIDE the dialog. Opening from
-  // a card click leaves focus under the scrim, so the card takes focus on
-  // open, exactly like the rest of the .scrim > .modal-card family. 状态门控
-  // trap（active=dialogUp）：开卡捕获行钮/抢焦/困 Tab，关卡还焦回行；门随
-  // 渲染守卫的双腿（detailOpen && dialog），消失卡腿同样正确退栈。声明位
-  // 在 dialog 推导之后（dialogUp 才是激活位）。
-  const dialogRef = useRef<HTMLDivElement>(null);
-  // 2026-12-03 §1 页面滚动锁 lives BELOW the `dialog` derivation — the lock
-  // keys on the DIALOG being up, not the boolean (fix-round-1 F2: the
-  // vanishing-card leg leaves detailOpen true with no modal on screen).
-  // ω99-309: pvd 详情卡内输入的组合态（composition 冒泡到卡级一处吃全）——
-  // 组合期 Esc 是取消候选词，不是关卡（关卡=丢掉打到一半的表单稿）。
-  const imeRef = useRef<ImeGuardState>({ composing: false, endedAt: 0 });
 
   // The key lanes (settingsSaveKey / settingsTestConnection) moved to the
   // DETAIL with iter3's strict master-detail — the rows carry no keyrow. The
@@ -228,17 +213,15 @@ export function ProviderTab({
   // wire); selectedId survives underneath, so a cancel restores it.
   const selected = draftNew ? null : (validCards.find((c) => c.provider === selectedId) ?? null);
 
-  /** Closes the pvd modal. Closing the CREATE form is its cancel — the draft
-   *  drops with the dialog (a draft costs nothing). selectedId survives (the
-   *  card keeps its aria-current「上次打开」mark). */
+  /** 2026-12-26 重做：返回列表（编辑态的「← 返回」/取消）。新建草稿也随
+   *  之丢弃；selectedId 留下（列表行的 aria-current「上次打开」标记）。 */
   const closeDetail = (): void => {
     setDetailOpen(false);
     setDraftNew(false);
   };
 
-  // 0.3.38/2026-12-01: the pvd dialog's target — ONE branch now that the
-  // create form folded into ProviderDetail (card === null + draftId is the
-  // create mode). null = nothing to show (neither a draft nor a selected card).
+  // 2026-12-26 重做：整页编辑的 target——一个分支（create = card null + draftId）。
+  // detailOpen && dialog !== null 时整页渲染编辑页（列表让位）；否则列表。
   const dialog: { readonly aria: string; readonly head: string; readonly body: React.JSX.Element } | null =
     settings === null
       ? null
@@ -258,8 +241,8 @@ export function ProviderTab({
                   refresh={refresh}
                   onCreated={(id) => {
                     // The ok reply's lane: the new id becomes the selection and
-                    // the draft card drops; the modal STAYS OPEN on the created
-                    // card's detail once the refreshed matrix carries it.
+                    // the draft drops; the edit page STAYS on the created card's
+                    // detail once the refreshed matrix carries it.
                     setSelectedId(id);
                     setDraftNew(false);
                   }}
@@ -284,24 +267,9 @@ export function ProviderTab({
             }
         : null;
 
-  // 2026-12-03 §1 页面滚动锁: the scrollbar the user sees "over dimmed
-  // content" is the PAGE-level scrollbar (.set-body) still live under the
-  // scrim — while the pvd dialog is up, body carries .pvd-open (CSS stops
-  // .set-body). fix-round-1 F2: the lock follows the DIALOG, not the
-  // detailOpen boolean — the vanishing-card leg (删除供应商 → refresh drops
-  // the id → dialog renders null) unmounts the modal WITHOUT flipping
-  // detailOpen, so a boolean-keyed effect never re-runs and the lock leaks
-  // (.set-body stays overflow:hidden under no modal). dialogUp is the render
-  // guard's own leg, so the lock releases exactly when the scrim disappears.
-  const dialogUp = detailOpen && dialog !== null;
-  useFocusTrap(dialogRef, { active: dialogUp, initialFocus: "container" });
-  useEffect(() => {
-    if (!dialogUp) return;
-    document.body.classList.add("pvd-open");
-    return () => {
-      document.body.classList.remove("pvd-open");
-    };
-  }, [dialogUp]);
+  // 2026-12-26 重做：整页编辑态——列表让位于编辑页（不再有 scrim 弹窗/滚动锁/
+  // 焦点陷阱；页面自身的滚动与 Esc 归 SettingsPage 页根管）。
+  const editing = detailOpen && dialog !== null;
 
   return (
     <>
@@ -321,7 +289,12 @@ export function ProviderTab({
           </div>
         ) : null}
         {settings === null && loadError == null ? <div className="muted">读取中…</div> : null}
-        {settings !== null ? (
+        {settings !== null && editing ? (
+          <div className="provider-edit" role="region" aria-label={dialog!.aria}>
+            {dialog!.body}
+          </div>
+        ) : null}
+        {settings !== null && !editing ? (
           <>
             <div className="provider-toolbar">
               <input
@@ -458,60 +431,6 @@ export function ProviderTab({
                 </button>
               </div>
             </div>
-            {/* 0.3.38 详情弹窗 (用户:点开就该看到,不要让内容躲在页面顶上): the
-                detail column is gone — a card click (or the draft's create
-                flow) opens the pvd dialog on the .scrim > .modal-card family:
-                scrim click / ✕ / Esc close (the page root's own Esc means
-                返回会话, so the key is swallowed HERE before it bubbles). The
-                render guard's vanishing-target leg doubles as the delete
-                flow's exit: the card disappears from the refreshed matrix →
-                the dialog follows it out. 2026-12-01 §2: the dialog hosts ONE
-                form (ProviderDetail), create or edit. */}
-            {detailOpen && dialog !== null ? (
-              <div
-                className="scrim pvd-overlay"
-                onClick={(e) => {
-                  if (e.target === e.currentTarget) closeDetail(); // the scrim, not the card
-                }}
-              >
-                <div
-                  className="modal-card pop-in pvd"
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label={dialog.aria}
-                  ref={dialogRef}
-                  tabIndex={-1}
-                  onCompositionStart={() => { imeRef.current = imeStart(imeRef.current); }}
-                  onCompositionEnd={() => { imeRef.current = imeEnd(imeRef.current, Date.now()); }}
-                  onKeyDown={(e) => {
-                    /* ω99-309: 组合期 IME 拥有键盘——Esc 是取消候选词，不是关详情卡。 */
-                    if (imeSwallows(e.nativeEvent, imeRef.current, Date.now())) return;
-                    if (e.key === "Escape") {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      closeDetail();
-                    }
-                  }}
-                >
-                  <div className="pvd-head">
-                    <h3>{dialog.head}</h3>
-                    <button
-                      type="button"
-                      className="ctl pvd-close"
-                      aria-label="关闭"
-                      title="关闭（丢弃未保存的修改）"
-                      onClick={closeDetail}
-                    >
-                      {"✕"}
-                    </button>
-                  </div>
-                  {/* 2026-12-03 §1: the body/foot split moved INTO ProviderDetail
-                      (.provider-detail = .pvd-body 滚动区 + .pvd-foot 恒可见)——
-                      the dialog head here is the third segment's fixed top. */}
-                  {dialog.body}
-                </div>
-              </div>
-            ) : null}
             <div className="hint">{`凭据文件：${settings.credentials.path}（现有 ${settings.credentials.keyCount} 个 Key，仅本机）`}</div>
           </>
         ) : null}

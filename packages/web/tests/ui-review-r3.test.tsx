@@ -507,7 +507,11 @@ describe("ui-review-r3 I5 — the API-key inputs are labeled", () => {
     // ui-review-r4 P5: the label names the provider (a screen reader announces
     // WHICH key field has focused), not one shared "API Key".
     expect(input().getAttribute("aria-label")).toBe("glm API Key");
-    // …and it follows the selection.
+    // …and it follows the selection（整页编辑：先「← 返回」回列表再点行）.
+    await act(async () => {
+      const back = [...c.querySelectorAll("button")].find((b) => b.textContent === "← 返回") as HTMLButtonElement | undefined;
+      back?.click();
+    });
     await act(async () => {
       ([...c.querySelectorAll(".provider-row")].find((n) =>
         n.querySelector(".row-name")?.textContent?.includes("wudao") === true,

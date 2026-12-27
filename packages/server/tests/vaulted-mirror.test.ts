@@ -76,6 +76,9 @@ describe("ω-3a vaulted-mutation mirror (isVaultedMutation)", () => {
       // driver 的 busy/running 守卫再兜一层）。删除入读表（见下）。
       { op: "schedulesSetEnabled", id: "abcd0001", enabled: false },
       { op: "schedulesRunNow", id: "abcd0001" },
+      // 2026-12-27 subagent-view — 用户给子代理发消息（运行中 steer / 已结束
+      // resume 其 sidechain）：写副作用，vaulted 恰一次（steerNow 同族）。
+      { op: "subagentSteer", id: "bg-1", text: "t" },
     ];
     // 16 reads (never vaulted — a cached read would serve stale data).
     const reads: Record<string, unknown>[] = [
@@ -163,6 +166,10 @@ describe("ω-3a vaulted-mutation mirror (isVaultedMutation)", () => {
       // 刻意一致）：纯读（写面骑 submit 的 vaulted 执行路径服务端落账），
       // 重放=重读，零副作用。
       { op: "promptHistory" },
+      // 2026-12-27 subagent-view — 读子代理 transcript（sidechain 投影成
+      // HistoryEntry[]）：纯读，重放即重读，never vaulted（与 web 侧读表
+      // 刻意一致）。
+      { op: "subagentHistory", id: "bg-1" },
     ];
     for (const op of mutations) expect(isVaultedMutation(op), String(op.op)).toBe(true);
     for (const op of reads) expect(isVaultedMutation(op), String(op.op)).toBe(false);
@@ -226,6 +233,6 @@ describe("ω-3a vaulted-mutation mirror (isVaultedMutation)", () => {
     // joined the reads above → 68 + 1; settingsCreatePreset (mutation — a
     // mint is not convergent, each call lands a new id) joined the mutations
     // above → 69 + 1.
-    expect(actions.size).toBe(72); // doc-138 提交框历史读 op（71→72） // 2026-12-09 草稿探活 op（70→71）
+    expect(actions.size).toBe(74); // 2026-12-27 subagent-view：subagentHistory 入读表 + subagentSteer 入写表（72→74，两 op）. // doc-138 提交框历史读 op（71→72） // 2026-12-09 草稿探活 op（70→71）
   });
 });

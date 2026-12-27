@@ -863,3 +863,22 @@ textarea.wudao-input:focus { border-color: var(--hair-3); }
 }
 .pop .menu.composer-more .lang-head:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
 
+/* 2026-12-27 subagent-view — 底部子代理 tab 条（A 方案：输入框上方）。 */
+.subagent-tabs { max-width: calc(var(--content-max) + var(--sp-8)); width: 100%; margin: 0 auto var(--sp-1); display: flex; align-items: center; gap: var(--sp-1); overflow-x: auto; scrollbar-width: none; }
+.subagent-tabs::-webkit-scrollbar { width: 0; display: none; }
+.subagent-tab { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--ctl-h); padding: 0 var(--sp-2); border: 1px solid var(--hair-1); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-2); font-size: var(--fs-ui); }
+.subagent-tab.on { background: var(--accent-weak); color: var(--accent); border-color: var(--accent); font-weight: var(--fw-strong); }
+.subagent-tab.ended { opacity: .55; }
+.subagent-tab button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: var(--sp-1); padding: 0; }
+.subagent-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); flex: none; }
+.subagent-dot.running { background: var(--accent); }
+.subagent-dot.done { background: var(--ok); }
+.subagent-dot.failed, .subagent-dot.aborted { background: var(--danger); }
+.subagent-role { font-size: var(--fs-caption); color: var(--text-3); font-weight: var(--fw-regular); }
+.subagent-close { border: 0; background: none; color: var(--text-3); font-size: var(--fs-caption); cursor: pointer; padding: 0 var(--sp-1); }
+.subagent-close:hover { color: var(--text-1); }
+.subagent-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--hair-1); border-radius: var(--radius-md); background: var(--surface); font-size: var(--fs-ui); }
+.subagent-head .who { font-family: var(--mono); font-weight: var(--fw-strong); }
+.subagent-head .meta { color: var(--text-3); font-size: var(--fs-caption); }
+.subagent-back { margin-left: auto; border: 0; background: none; color: var(--text-2); font-size: var(--fs-caption); cursor: pointer; }
+.subagent-back:hover { color: var(--text-1); }

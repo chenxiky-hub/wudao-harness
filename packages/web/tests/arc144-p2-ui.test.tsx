@@ -219,13 +219,9 @@ async function renderDetail(elCard: ProviderCard | null): Promise<HTMLElement> {
 describe("144 P2 ③ — 校验错误人性化（错因可见，不是裸禁用/裸红框）", () => {
   it("重名守卫：输入已配置模型名 → ＋ 禁用且常驻错因行点名；唯一名 → 错因行退场、＋ 可用", async () => {
     const c = await renderDetail(CARD);
-    // 用户指令 12-17：手输行经拉取菜单「手动输入…」展开（次级路径）。
+    // 2026-12-26：「手动输入」是独立按钮（与拉取模型并列）。
     await act(async () => {
-      (c.querySelector("button.model-pull-toggle") as HTMLButtonElement).click();
-    });
-    await flush();
-    await act(async () => {
-      (c.querySelector("button.model-pull-manual") as HTMLButtonElement).click();
+      (c.querySelector("button.model-manual-toggle") as HTMLButtonElement).click();
     });
     await flush();
     const name = c.querySelector("input.model-add-name") as HTMLInputElement;

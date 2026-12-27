@@ -338,9 +338,27 @@ export function ProviderDetail({
             // 保存成功弹窗保持打开——表单体滚回顶部，头部反馈与刚创建的
             // 供应商状态从顶可见（Task 10）。
             bodyToTop();
-            notify(`已添加供应商 ${r.provider} —— 保存 Key 后即可使用`);
-            onCreated?.(id);
-            refresh();
+            // 2026-12-26 供应商编辑页重做：一次「保存」落两样——注册表条目 +
+            // 表单里粘贴的 API Key（有才落）。旧版创建态不存 Key，保存完还
+            // 提示「保存 Key 后即可使用」，用户要二次编辑才能用。
+            const key = keyDraft.trim();
+            if (key !== "") {
+              client
+                .settingsSaveKey(id, key)
+                .then((kr) => {
+                  setKeyDraft("");
+                  notify(`已添加供应商 ${r.provider}（Key 已保存，现有 ${kr.keyCount} 个）`);
+                })
+                .catch((e: unknown) => notify(`已添加供应商 ${r.provider}，但保存 Key 失败：${errText(e)}`, "warn"))
+                .finally(() => {
+                  onCreated?.(id);
+                  refresh();
+                });
+            } else {
+              notify(`已添加供应商 ${r.provider} —— 保存 Key 后即可使用`);
+              onCreated?.(id);
+              refresh();
+            }
           } else notify(`添加失败：${r.error}`, "warn");
         })
         .catch((e: unknown) => notify(`添加失败：${errText(e)}`, "warn"))
@@ -456,12 +474,17 @@ export function ProviderDetail({
 
   return (
     <div className="provider-detail">
+      {/* 2026-12-26 供应商编辑页重做：弹窗 → 设置页内整页跳转。
+          头行：← 返回 + 标题 + 状态 meta + 编辑态「删除供应商」。 */}
       <div className="detail-head">
+        <button type="button" className="ctl detail-back" onClick={cancel}>
+          {"← 返回"}
+        </button>
         {isCreate ? (
           <>
             <div className="detail-head-id">
               <span className="dot draft" title="未保存" />
-              <strong>{"新增供应商"}</strong>
+              <strong>{"添加供应商"}</strong>
             </div>
             <div className="detail-head-tags">
               <span className="meta tag">{"未保存"}</span>
@@ -477,17 +500,18 @@ export function ProviderDetail({
               <span className="meta mono-id">{card.provider}</span>
               <span className="meta tag">{card.custom ? "自定义" : "内置"}</span>
             </div>
+            {card.custom ? (
+              <button type="button" className="ctl detail-del" disabled={pending !== null} onClick={del}>
+                {"删除供应商"}
+              </button>
+            ) : null}
           </>
         )}
       </div>
 
-      {/* 弧 G ④ 追加裁定（用户原话「不能决定是否使用是否替换当前」）：§2.5
-          顶部切换钮随使用决策控件整体退役——使用/切换唯一入口=会话面输入框
-          模型选择器；本弹窗纯信息维护。 */}
-      {/* 2026-12-03 §1 三段式：.pvd-body 是弹框的唯一滚动区——长模型列表只
-          在这里溢出；.detail-head 在体之上、提交排在 .pvd-foot，头尾
-          恒可见（小窗 1000×700 里保存不会被顶出视口）。 */}
-      <div className="pvd-body" ref={bodyRef}>
+      {/* 2026-12-26 重做：整页编辑——页面自身滚动，不再有弹窗内的唯一滚动区
+          （.pvd-body 随弹窗退役；.modal-card.pvd 仍归 persona 详情弹窗用）。 */}
+      <div className="detail-body" ref={bodyRef}>
         <div className="detail-group">
           <div className="detail-group-title">{"接入"}</div>
           {isCreate ? (
@@ -624,10 +648,14 @@ export function ProviderDetail({
             段已纯信息维护（无使用/当前/设为默认缝）。 */}
         <ModelManagerSection
           client={client}
-          card={card}
           isCreate={isCreate}
           rows={draft.rows}
           keyDraft={keyDraft}
+          baseUrl={draft.baseUrl}
+          wire={draft.wire}
+          keyless={card?.keyless}
+          fallbackWindow={card?.defaultContextLength ?? card?.windowFallback}
+          providerForPull={isCreate ? "" : (card?.provider ?? "")}
           onRowChange={setRow}
           onRowRemove={removeRow}
           onAddRow={addRow}
@@ -718,9 +746,9 @@ export function ProviderDetail({
         </div>
       </div>
 
-      {/* 2026-12-03 §1 — 尾：恒可见的提交排（未存提示/保存/取消/删除供应商），
-          在 .pvd-body 之外——滚动永远够不到它。 */}
-      <div className="pvd-foot">
+      {/* 2026-12-26 重做： 页脚提交排（未存提示/保存/取消）——整页布局下随
+          文档流（无固定滚动区；页面自身滚动）。 */}
+      <div className="detail-foot">
         {!clean ? <span className="detail-unsaved">{"未保存的修改"}</span> : null}
         {/* 144 P2：create 守卫的禁用保存给 title 错因（旧 §2.5 切换钮的
             同款先例，该钮已随弧 G ④ 追加裁定退役）。 */}
@@ -736,11 +764,6 @@ export function ProviderDetail({
         <button type="button" className="ctl detail-cancel" onClick={cancel}>
           {"取消"}
         </button>
-        {!isCreate && card.custom ? (
-          <button type="button" className="ctl detail-del" disabled={pending !== null} onClick={del}>
-            {"删除供应商"}
-          </button>
-        ) : null}
       </div>
     </div>
   );

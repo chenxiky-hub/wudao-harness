@@ -555,6 +555,9 @@ describe("ω-3a reconnect replay (mutation idempotency)", () => {
       // twins so a mid-flap replay re-serves the verdict instead of
       // detaching a MOVED busy row.
       { op: "detachToolCall", callId: "c1" },
+      // 2026-12-27 subagent-view — 用户给子代理发消息（运行中 steer / 已结束
+      // resume 其 sidechain）：写副作用，vaulted 恰一次（steerNow 同族）。
+      { op: "subagentSteer", id: "bg-1", text: "t" },
     ] as const satisfies readonly ClientOp[];
     const reads = [
       { op: "listSlashCommands" },
@@ -660,6 +663,10 @@ describe("ω-3a reconnect replay (mutation idempotency)", () => {
       // 刻意一致）：纯读 history.jsonl（写面骑 submit 服务端落账），重放=
       // 重读，零副作用，never vaulted。
       { op: "promptHistory" },
+      // 2026-12-27 subagent-view — 读子代理 transcript（sidechain 投影成
+      // HistoryEntry[]）：纯读，重放即重读，never vaulted（与 server 侧读表
+      // 刻意一致）。
+      { op: "subagentHistory", id: "bg-1" },
     ] as const satisfies readonly ClientOp[];
     for (const op of mutations) expect(isRetryableMutation(op), op.op).toBe(true);
     for (const op of reads) expect(isRetryableMutation(op), op.op).toBe(false);
@@ -739,7 +746,7 @@ describe("ω-3a reconnect replay (mutation idempotency)", () => {
     // 2026-12-01 provider-page rebuild: settingsDeleteKey (read — the
     // converging credentials delete, settingsDeleteProvider precedent)
     // joined the reads above → 81 + 1.
-    expect(actions.size).toBe(87); // P0-3（12-18 工作区=会话配置）contextRootSet 入写表（86→87，写） // doc-138 提交框历史读 op（85→86，读） // 会话流四修 steerNow op（84→85，写） // 2026-12-09 草稿探活 op（83→84） // M85-pet §2 工具栏四 op 入表（77→81，写）；settingsDeleteKey 入读表（81→82）；settingsCreatePreset 入写表（82→83，重放不收敛=新 id）
+    expect(actions.size).toBe(89); // 2026-12-27 subagent-view：subagentHistory 入读表 + subagentSteer 入写表（87→89，两 op）. // P0-3（12-18 工作区=会话配置）contextRootSet 入写表（86→87，写） // doc-138 提交框历史读 op（85→86，读） // 会话流四修 steerNow op（84→85，写） // 2026-12-09 草稿探活 op（83→84） // M85-pet §2 工具栏四 op 入表（77→81，写）；settingsDeleteKey 入读表（81→82）；settingsCreatePreset 入写表（82→83，重放不收敛=新 id）
 
     // Report-86 review M1 (report 89 item 1): the count pin above is
     // RUNTIME-only — a new ClientOp action that never enters the lists trips

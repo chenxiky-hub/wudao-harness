@@ -1669,16 +1669,54 @@ export async function createUiServer(opts: UiServerOptions): Promise<UiServer> {
             reply(undefined, "settings ops not supported by this driver");
             return;
           }
-          if (typeof o.provider !== "string" || o.provider.trim() === "") {
-            reply(undefined, "settingsListModels needs a provider string");
+          // 2026-12-26 供应商编辑页重做：草稿路径带 baseUrl（不查 profile）；
+          // 原路径要 provider（两者至少一个）。
+          const listBaseUrl = typeof o.baseUrl === "string" ? o.baseUrl.trim() : "";
+          const listProvider = typeof o.provider === "string" ? o.provider.trim() : "";
+          if (o.provider !== undefined && typeof o.provider !== "string") {
+            reply(undefined, "settingsListModels provider must be a string");
+            return;
+          }
+          if (listProvider === "" && listBaseUrl === "") {
+            reply(undefined, "settingsListModels needs a provider or baseUrl string");
             return;
           }
           if (o.key !== undefined && typeof o.key !== "string") {
             reply(undefined, "settingsListModels key must be a string");
             return;
           }
-          const listOpts = typeof o.key === "string" ? { key: o.key } : {};
-          void opts.driver.settingsListModels(o.provider, listOpts).then(
+          if (o.baseUrl !== undefined && typeof o.baseUrl !== "string") {
+            reply(undefined, "settingsListModels baseUrl must be a string");
+            return;
+          }
+          if (o.wire !== undefined && typeof o.wire !== "string") {
+            reply(undefined, "settingsListModels wire must be a string");
+            return;
+          }
+          if (o.keyless !== undefined && typeof o.keyless !== "boolean") {
+            reply(undefined, "settingsListModels keyless must be a boolean");
+            return;
+          }
+          if (listBaseUrl !== "") {
+            let listUrl: URL;
+            try {
+              listUrl = new URL(listBaseUrl);
+            } catch {
+              reply(undefined, "settingsListModels baseUrl is not a valid URL");
+              return;
+            }
+            if (listUrl.protocol !== "http:" && listUrl.protocol !== "https:") {
+              reply(undefined, "settingsListModels baseUrl must be an http(s) URL");
+              return;
+            }
+          }
+          const listOpts = {
+            ...(typeof o.key === "string" ? { key: o.key } : {}),
+            ...(listBaseUrl !== "" ? { baseUrl: listBaseUrl } : {}),
+            ...(typeof o.wire === "string" ? { wire: o.wire } : {}),
+            ...(typeof o.keyless === "boolean" ? { keyless: o.keyless } : {}),
+          };
+          void opts.driver.settingsListModels(listProvider, listOpts).then(
             (result) => reply(stripSecrets(result)),
             (err) => reply(undefined, errText(err)),
           );
@@ -1972,6 +2010,44 @@ export async function createUiServer(opts: UiServerOptions): Promise<UiServer> {
           }
           void opts.driver.sideQuestion(o.sessionId, o.text).then(
             (result) => reply(result),
+            (err) => reply(undefined, errText(err)),
+          );
+          return;
+        }
+        // 2026-12-27 subagent-view — subagentHistory（读：sidechain 投影成
+        // HistoryEntry[]，回执 {ok, entries, cursor}；never vaulted）与
+        // subagentSteer（写：运行中 steer / 已结束 resume；vaulted——用户对
+        // 子代理的写副作用恰一次）。Shape gates only（id / id+text 必填）。
+        case "subagentHistory": {
+          if (opts.driver.subagentHistory === undefined) {
+            reply(undefined, "subagentHistory not supported by this driver");
+            return;
+          }
+          if (typeof o.id !== "string" || o.id.trim() === "") {
+            reply(undefined, "subagentHistory needs a non-empty id string");
+            return;
+          }
+          void opts.driver.subagentHistory(o.id.trim()).then(
+            (r) => reply(r),
+            (err) => reply(undefined, errText(err)),
+          );
+          return;
+        }
+        case "subagentSteer": {
+          if (opts.driver.subagentSteer === undefined) {
+            reply(undefined, "subagentSteer not supported by this driver");
+            return;
+          }
+          if (typeof o.id !== "string" || o.id.trim() === "") {
+            reply(undefined, "subagentSteer needs a non-empty id string");
+            return;
+          }
+          if (typeof o.text !== "string" || o.text.trim() === "") {
+            reply(undefined, "subagentSteer needs a non-empty text string");
+            return;
+          }
+          void opts.driver.subagentSteer(o.id.trim(), o.text).then(
+            (r) => reply(r),
             (err) => reply(undefined, errText(err)),
           );
           return;

@@ -46,7 +46,7 @@ import {
 } from "../protocol/wire.js";
 export type { LongtermMemoryEntryWire };
 import type { SlashCommandInfo } from "../protocol/slash.js";
-import type { SettingsStatus, SaveKeyResult, DeleteKeyResult, TestConnectionResult, ProbeDraftPayload, ProbeDraftResult, SettingsSetResult, SaveProviderResult, DeleteProviderResult, ListModelsResult, CreatePresetResult, RecentWorkspacesResult, FileTreeResult, FileReadResult, FileWriteResult, FileRevertResult, SideQuestionResult, PanelRootSetResult, AgentRootStatusResult, AgentRootSwitchResult, ContextRootSetResult, CtxInfoResult, RecapPayload, SessionAnatomyResult } from "../protocol/ops.js";
+import type { SettingsStatus, SaveKeyResult, DeleteKeyResult, TestConnectionResult, ProbeDraftPayload, ProbeDraftResult, SettingsSetResult, SaveProviderResult, DeleteProviderResult, ListModelsResult, CreatePresetResult, RecentWorkspacesResult, FileTreeResult, FileReadResult, FileWriteResult, FileRevertResult, SideQuestionResult, SubagentHistoryResult, SubagentSteerResult, PanelRootSetResult, AgentRootStatusResult, AgentRootSwitchResult, ContextRootSetResult, CtxInfoResult, RecapPayload, SessionAnatomyResult } from "../protocol/ops.js";
 import { ES_OPEN, ES_CLOSED, type EventSourceLike, type FetchLike } from "../ports/http-transport.js";
 
 /** POST /op 的客户端超时（毫秒）——H1 交接裁定：服务端 POST 无超时，挂起
@@ -820,11 +820,14 @@ export class HttpSseClient {
 
   /** Probe GET ${endpoint}/models — the model catalog with optional context
    *  windows; failures reuse the testConnection states. The key never echoes. */
-  settingsListModels(provider: string, opts?: { readonly key?: string }): Promise<ListModelsResult> {
+  settingsListModels(provider: string, opts?: { readonly key?: string; readonly baseUrl?: string; readonly wire?: string; readonly keyless?: boolean }): Promise<ListModelsResult> {
     return this.sendOp<ListModelsResult>({
       op: "settingsListModels",
-      provider,
+      ...(provider !== "" ? { provider } : {}),
       ...(opts?.key !== undefined ? { key: opts.key } : {}),
+      ...(opts?.baseUrl !== undefined ? { baseUrl: opts.baseUrl } : {}),
+      ...(opts?.wire !== undefined ? { wire: opts.wire } : {}),
+      ...(opts?.keyless !== undefined ? { keyless: opts.keyless } : {}),
     });
   }
 
@@ -893,6 +896,15 @@ export class HttpSseClient {
    *  （会话不匹配 / 模型失败）reject——调用方落 err 气泡。 */
   sideQuestion(sessionId: string, text: string): Promise<SideQuestionResult> {
     return this.sendOp<SideQuestionResult>({ op: "sideQuestion", sessionId, text });
+  }
+
+  /** 2026-12-27 subagent-view: 读子代理 transcript。 */
+  subagentHistory(id: string): Promise<SubagentHistoryResult> {
+    return this.sendOp<SubagentHistoryResult>({ op: "subagentHistory", id });
+  }
+  /** 2026-12-27 subagent-view: 给子代理发消息（运行中 steer / 已结束 resume）。 */
+  subagentSteer(id: string, text: string): Promise<SubagentSteerResult> {
+    return this.sendOp<SubagentSteerResult>({ op: "subagentSteer", id, text });
   }
 
   /** workspace-ux B1: switch the file panel's view root — the reply's root

@@ -264,6 +264,8 @@ function chatColumn(over: Partial<Parameters<typeof ChatColumn>[0]> = {}): Param
     refreshGateStatus: noop,
     inputHistory: createInputHistory(),
     onInputHistory: noop,
+    // 2026-12-27 subagent-view — ChatColumn 新必填 prop：最小 SubagentView 夹具（主视图）。
+    subagentView: { subs: [], visible: [], selected: null, entries: [], select: noop, close: noop, send: noop },
     ...over,
   };
 }

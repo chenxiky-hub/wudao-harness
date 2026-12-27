@@ -533,6 +533,10 @@ export interface AgentDriver {
    *  投影、早前侧问轮次追加其后。sessionId 比对 closure 会话（不匹配拒——
    *  旁路 fork 的是这个会话的前缀，不是任意会话的）。空文本拒。 */
   sideQuestion(sessionId: string, text: string): Promise<SideQuestionResult>;
+  /** 2026-12-27 subagent-view: 读子代理 transcript（sidechain 投影）。 */
+  subagentHistory(id: string): Promise<{ readonly ok: true; readonly entries: readonly HistoryEntry[]; readonly cursor: number } | { readonly ok: false; readonly error: string }>;
+  /** 2026-12-27 subagent-view: 给子代理发消息（运行中 steer / 已结束 resume）。 */
+  subagentSteer(id: string, text: string): Promise<{ readonly ok: true; readonly mode: "steered" | "resumed" } | { readonly ok: false; readonly error: string }>;
   /** M74-ide §1: the file panel's directory listing (PROTOCOL "fileTree") —
    *  one level of the workspace-relative directory ("" = root), dirs first
    *  alphabetically then files, dotfiles + the hidden list marked hidden:true

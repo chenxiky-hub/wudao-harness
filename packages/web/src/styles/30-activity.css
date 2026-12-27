@@ -305,7 +305,7 @@ details.reasoning[open] .body { max-height: 220px; overflow-y: auto; }
 .approval .btns button:disabled { opacity: .5; cursor: default; }
 .approval .deny { border: 1px solid var(--hair-2); background: var(--surface); color: var(--text-2); }
 .approval .deny:hover:not(:disabled) { color: var(--danger); border-color: var(--danger); }
-.approval .allow { border: 0; background: var(--accent); color: var(--accent-ink); }
+.approval .allow { border: 0; }
 .approval .allow:hover:not(:disabled) { filter: brightness(1.08); }
 /* UI-5 顺手项 B (mockup v2:246): the takeover receipt under the simple
    approval card — one centered, caption-size line telling the novice where
@@ -446,6 +446,10 @@ details.reasoning[open] .body { max-height: 220px; overflow-y: auto; }
 }
 .permission-card .btnrow { justify-content: flex-end; }
 .permission-card .btnrow button { font-weight: var(--fw-strong); border-radius: var(--radius-sm); } /* 119：胶囊归 chip 档 */
+/* 2026-12-27 subagent-view：.approval .allow 与权限卡主钮的 accent 实底声明
+   字节全同，合并为分组选择器一条（零视觉变化）——让渡一个实底青玉配额位
+   给子代理运行态色点（.subagent-dot.running，配额仍 ≤12）。 */
+.approval .allow,
 .permission-card .btnrow button.wudao.primary { background: var(--accent); color: var(--accent-ink); }
 
 /* --- M64-visual §3: empty hero (mockup §3) — 52px accent 悟 logo,

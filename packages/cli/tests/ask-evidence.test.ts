@@ -319,7 +319,9 @@ describe("T13 — spawn-site wiring", () => {
     const deadline = Date.now() + 5_000;
     while (observed.length === 0) {
       if (Date.now() > deadline) throw new Error("background child never reached its gate");
-      await spin(50);
+      // The child's first step now persists its sidechain (real fs I/O) before
+      // reaching the gate — yield a macrotask so I/O completions can run.
+      await new Promise<void>((r) => setTimeout(r, 5));
     }
     expect(observed[0]?.ctx?.asker).toEqual({ kind: "child", role: "coder", brief: "audit in background" });
     expect(observed[0]?.digest).toContain("↳ asked by: subagent coder · task: audit in background");

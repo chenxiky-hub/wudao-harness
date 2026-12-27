@@ -111,8 +111,10 @@ describe("ω99-305 — the overlay family owns focus (source census)", () => {
   // the idiom should fail here, not just in behavior.
   it("the pvd dialogs carry their ω99-305 focus-pull comment", () => {
     const persona = contents.get(files.find((f) => f.endsWith("PersonaPanel.tsx")) as string) as string;
-    const provider = contents.get(files.find((f) => f.endsWith("ProviderTab.tsx")) as string) as string;
     expect(persona).toContain("ω99-305: the family focus-pull");
-    expect(provider).toContain("ω99-305: the family focus-pull");
+    // 2026-12-26 供应商整页编辑：ProviderTab 的 pvd 弹框退役（整页在
+    // SettingsPage 页根内）——名册只剩 PersonaPanel 的 pvd 一例。
+    const provider = contents.get(files.find((f) => f.endsWith("ProviderTab.tsx")) as string) as string;
+    expect(provider).not.toContain("useFocusTrap(");
   });
 });

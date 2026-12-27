@@ -1757,6 +1757,11 @@ export function withSettingsOps(driver: AgentDriver, deps: SettingsOpsDeps): UiD
     ctxInfo: () => driver.ctxInfo(),
     // 140：会话解剖（监控面板的提示词/消息全量读）。
     sessionAnatomy: () => driver.sessionAnatomy?.() ?? Promise.resolve({ systemPrompt: "", messages: [] }),
+    // 2026-12-27 subagent-view — 子代理两 op 转发（port 上 OPTIONAL、真实车道
+    // 永在：AgentDriver 的实现直通，桌面 server 由此挂上；漏了这条转发，server
+    // 会误答 not supported 而子代理视图死路——settingsProbeDraft 转发修复先例）。
+    subagentHistory: (id) => driver.subagentHistory(id),
+    subagentSteer: (id, text) => driver.subagentSteer(id, text),
     // M79 §4: the attachment ops ride the same wrapped port. The get-ref
     // arrives transport-typed (kind optional on this direction — the id trio
     // is what the store keys on); normalized here.

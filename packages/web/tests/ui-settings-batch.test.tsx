@@ -81,14 +81,13 @@ describe("批2 — 模型行网格沿用已修固定列", () => {
   // 列块，把共享的 1fr name 列与 8rem ctx 列顶到不同 x 位置。添加行必须与
   // .model-row 同列线：两模板完全一致；弧 G 终审修后按钮簇 span 起轨由
   // 3/-1 改 2/-1（三轨下占 ctx+✕ 两轨宽，grid 自动排到次行）。
-  it("热修：.model-add 与 .model-row 同列线（模板完全一致）", () => {
-    const rowTpl = decl(".provider-detail .model-row", "grid-template-columns");
+  it("2026-12-26 重做：.model-add 与 .model-row 共享 9rem ctx 列线（四轨手输行：name / ctx / 添加 / 取消）", () => {
+    const rowTpl = decl(".provider-detail .model-table .model-row", "grid-template-columns");
     const addTpl = decl(".provider-detail .model-add", "grid-template-columns");
-    expect(addTpl).toBe("minmax(0, 1fr) 8rem 1.9rem");
-    // 钉住“共享同一列系统”本身：任一模板改轨，这里先红。
-    expect(addTpl).toBe(rowTpl);
-    expect(decl(".provider-detail .model-add-actions", "grid-column")).toBe("2 / -1");
-    expect(decl(".provider-detail .model-add-actions", "justify-content")).toBe("flex-end");
+    expect(rowTpl).toBe("minmax(0, 1fr) 9rem 1.9rem");
+    expect(addTpl).toBe("minmax(0, 1fr) 9rem auto auto");
+    // 共享 ctx 列宽：两条模板的第二轨一致，名字/上下文列线不漂移。
+    expect(addTpl.split(" ").slice(0, 2)).toEqual(rowTpl.split(" ").slice(0, 2));
   });
 });
 

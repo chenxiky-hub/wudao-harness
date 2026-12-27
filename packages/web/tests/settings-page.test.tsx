@@ -123,8 +123,19 @@ const detailPanel = (c: HTMLElement): HTMLElement => {
   return el;
 };
 
-/** Select a provider row — the detail follows. */
+/** 2026-12-26 整页编辑：编辑页里没有列表行——先「← 返回」回列表。 */
+const backToList = async (c: HTMLElement): Promise<void> => {
+  const back = [...c.querySelectorAll("button")].find((b) => b.textContent === "← 返回");
+  if (back !== undefined) {
+    await act(async () => {
+      (back as HTMLButtonElement).click();
+    });
+  }
+};
+
+/** Select a provider row — the detail follows (整页编辑：先回列表再点行). */
 const selectProvider = async (c: HTMLElement, provider: string): Promise<void> => {
+  await backToList(c);
   await act(async () => {
     card(c, provider).click();
   });
@@ -190,7 +201,9 @@ describe("the provider-row matrix", () => {
     expect(rowNames(h.container)).toContain("deepseek-v4-flash");
     await selectProvider(h.container, "glm");
     expect(rowNames(h.container)).toContain("glm-4.6");
-    // env-wins note + the credentials COUNT (never a value).
+    // env-wins note + the credentials COUNT (never a value) — 凭据文件 hint
+    // rides the LIST view (整页编辑时列表让位，先返回再断言).
+    await backToList(h.container);
     expect(h.container.textContent).toContain("环境变量优先于凭据文件");
     expect(h.container.textContent).toContain("现有 2 个 Key");
   });

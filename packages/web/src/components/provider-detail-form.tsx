@@ -1,18 +1,24 @@
 // provider-detail-form — 144 P4 §4 外提（ProviderDetail 拆分保帽）：
 //   · DetailField —— 表单字段基元（label + 控件槽，.detail-field 全站唯一
 //     形；主文件的九处手写包装收敛到一处）。
-//   · ModelManagerSection —— 「模型」段（行列表 + 拉取先行的添加流：入口钮
-//     → /models 候选菜单 → 选即成行；手输经菜单「手动输入…」次级退路），
-//     添加/拉取的本地状态随段入居（不属 DetailDraft——save/testConnection
-//     均不读）；draft 行的变更经 onRowChange/onRowRemove/onAddRow 回父
-//     （editDraft 的 F4 脏标记留在主文件的单一道上）。
-// 纪律同 App.tsx 瘦身弧：DOM 逐字节随迁（aria/title/键全字面保真），props
-// 线程化；receipts 不动（provider-tab 170 钉全绿为验收）。
+//   · ModelManagerSection —— 「模型」段（2026-12-26 供应商编辑页重做：
+//     表格 + 两独立按钮「拉取模型」/「手动输入」+ 多选候选面板）。
+//     添加/拉取/选中的本地状态随段入居（不属 DetailDraft——save/
+//     testConnection 均不读）；draft 行的变更经 onRowChange/onRowRemove/
+//     onAddRow 回父（editDraft 的 F4 脏标记留在主文件的单一道上）。
+// 2026-12-26 重做要点（spec 2026-12-26-provider-editor-redesign）：
+//   · 每个组件只做一件事：「拉取模型」只管拉取（再点 = 收起）；「手动输入」
+//     只管展开/收起手输行；「添加所选（N）」只管把勾上的加进已添加列表。
+//   · 拉取用表单当前的 baseUrl/wire/key/keyless（草稿路径）——不要求先保存，
+//     也不要求先测试连接；空 baseUrl 时回落 provider profile（编辑内置/带
+//     已存端点的行）。
+//   · 候选面板：每行一个 checkbox（已添加的禁用 + 标「已添加」；目录没给
+//     上下文长度就显示「—」，绝不编造数字）；一次勾多个 →「添加所选」。
+//   · 拉取失败：面板内错误文本 + 「重试」按钮；「手动输入」常驻在旁边。
 import { useState } from "react";
-import type { ProviderCard, UiClient } from "../protocol.js";
+import type { UiClient } from "../protocol.js";
 import type { PullCandidate } from "./provider-detail-fields.js";
 import { errText } from "./provider-detail-fields.js";
-import { IconChevronDown } from "./icons.js";
 
 /** The form field primitive: label left, control slot right（.detail-field
  *  是 2026-12-01 provider-page rebuild 的字段形——本基元只收编包装，不改
@@ -32,55 +38,60 @@ export function DetailField(props: {
   );
 }
 
-/** The「模型」段——row list（name + ctx + ✕，纯信息维护）+ 拉取先行的添加流
- *  （用户指令 12-17：常驻添加行退役，默认只有「拉取模型」入口钮；/models
- *  候选菜单里选一个即直接成行——「先拉取，然后再添加，然后再展示在已添加
- *  模型中」）。手动输入降为次级路径：菜单里的「手动输入…」选项展开那行手输
- *  （提交后收回）；拉取失败（端点无 /models）时菜单给「手动输入…」退路——
- *  能力不丢。添加与拉取状态段内自居；行的 draft 变更（setRow/removeRow/
- *  addRow 的 editDraft 脏标记）经回调回父。弧 G ④（用户裁定）：「当前」
- *  徽标/「使用」钮/启动默认星标从模型行退场——Provider 页只维护信息，使用
- *  决策唯一入口=会话面模型选择器的默认模型 footer。 */
+/** The「模型」段——表格（模型名 / 上下文窗口 / 移除）+ 两独立按钮
+ *  （拉取模型 / 手动输入）+ 多选候选面板。2026-12-26 供应商编辑页重做。 */
 export function ModelManagerSection(props: {
   readonly client: UiClient;
-  /** null in CREATE mode（拉取钮随 isCreate 禁用；pull 回调在 null 时直返）。 */
-  readonly card: ProviderCard | null;
   readonly isCreate: boolean;
   /** The draft's model rows（live edit——每次变更经 onRowChange 回父）。 */
   readonly rows: readonly { readonly name: string; readonly ctx: string }[];
-  /** The key input's live draft（拉取的临时凭据道——空串=已存凭据）。 */
+  /** The key input's live draft（拉取的临时凭据道——空串=回落已存凭据）。 */
   readonly keyDraft: string;
+  /** 表单当前的 baseUrl / 协议（草稿拉取用；空 baseUrl = 回落 profile）。 */
+  readonly baseUrl: string;
+  readonly wire: string;
+  /** 该行是否 keyless（本地服务免 Key 拉取）。 */
+  readonly keyless?: boolean;
+  /** 上下文窗口的继承尾巴（占位提示用，与旧 .model-row-ctx placeholder 同源）。 */
+  readonly fallbackWindow?: number;
+  /** 拉取请求的 provider 参数：编辑态 = card.provider（回落已存凭据），
+   *  新建态 = ""（草稿路径不需要 provider）。 */
+  readonly providerForPull: string;
   /** F4 脏标记在父——行变更三缝回父（editDraft 单一道）。 */
   readonly onRowChange: (i: number, patch: Partial<{ name: string; ctx: string }>) => void;
   readonly onRowRemove: (i: number) => void;
   readonly onAddRow: (name: string, ctx: string) => void;
 }): React.JSX.Element {
-  const { client, card, isCreate, rows, keyDraft, onRowChange, onRowRemove, onAddRow } = props;
-  // --- §2 model manager lanes（144 P4 §4：随段入居的本地状态）-----------
-  // 用户指令 12-17：manualOpen——手输行默认收回，只有菜单「手动输入…」能
-  // 展开（提交或取消后收回）。newName/newCtx 是手输行的草稿；拉取候选不
-  // 再借道它（选候选即直接成行，contextLength 随行）。
-  const [newName, setNewName] = useState("");
-  const [newCtx, setNewCtx] = useState("");
-  const [manualOpen, setManualOpen] = useState(false);
+  const { client, rows, keyDraft, baseUrl, wire, keyless, fallbackWindow, providerForPull, onRowChange, onRowRemove, onAddRow } = props;
+  // --- 段内本地状态（2026-12-26 重做）-----------------------------------
+  // pullOpen: 候选面板展开；phase: idle=未拉 / loading / done / error。
   const [pullOpen, setPullOpen] = useState(false);
+  const [pulling, setPulling] = useState(false);
   const [pool, setPool] = useState<readonly PullCandidate[] | null>(null);
   const [pullError, setPullError] = useState<{ readonly state: string; readonly message: string } | null>(null);
-  const [pulling, setPulling] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  // 手动输入行（独立按钮展开/收起）
+  const [manualOpen, setManualOpen] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newCtx, setNewCtx] = useState("");
 
   const configured = new Set(rows.map((r) => r.name.trim()).filter((n) => n !== ""));
   const trimmedName = newName.trim();
-  const canAdd = trimmedName !== "" && !configured.has(trimmedName);
+  const duplicate = trimmedName !== "" && configured.has(trimmedName);
+  const canAdd = trimmedName !== "" && !duplicate;
 
-  /** The /models pull: the op's key ladder, the failure classifier (state +
-   *  message rendered in place), and the first-occurrence-wins dedupe. A
-   *  failure NEVER blocks the manual channel — the two add channels are peers. */
+  /** 拉取 /models：草稿路径（表单 baseUrl/wire/keyless + key）→ 候选池。 */
   const pull = (): void => {
-    if (card === null) return;
     setPulling(true);
     setPullError(null);
+    const opts = {
+      ...(keyDraft.trim() !== "" ? { key: keyDraft.trim() } : {}),
+      ...(baseUrl.trim() !== "" ? { baseUrl: baseUrl.trim() } : {}),
+      ...(wire !== "" ? { wire } : {}),
+      ...(keyless === true ? { keyless: true } : {}),
+    };
     client
-      .settingsListModels(card.provider, keyDraft.trim() !== "" ? { key: keyDraft.trim() } : undefined)
+      .settingsListModels(providerForPull, opts)
       .then((r) => {
         if (!r.ok) {
           setPullError({ state: r.state, message: r.message });
@@ -100,28 +111,33 @@ export function ModelManagerSection(props: {
   };
 
   const togglePull = (): void => {
-    // Always actionable: a null pool re-pulls on the click; the menu appears
-    // when the pool lands, or the error lane explains why it cannot.
-    if (pool === null) {
-      setPullOpen(true);
-      pull();
+    if (pullOpen) {
+      setPullOpen(false);
       return;
     }
-    setPullOpen((o) => !o);
+    setPullOpen(true);
+    setSelected(new Set());
+    pull();
   };
 
-  // 用户指令 12-17：选候选即成行——不经手输行（候选的 contextLength 直接
-  // 随行，用户仍可在行上改）。菜单随选中收起。
-  const pickCandidate = (m: PullCandidate): void => {
-    onAddRow(m.name, m.contextLength != null ? String(m.contextLength) : "");
-    setPullOpen(false);
+  const toggleCandidate = (name: string, on: boolean): void => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(name);
+      else next.delete(name);
+      return next;
+    });
   };
 
-  // 手动输入的次级入口（菜单「手动输入…」）：收菜单、开手输行。拉取失败
-  // （端点无 /models）时菜单只剩这一项——退路保能力不丢。
-  const openManual = (): void => {
+  /** 添加所选：勾上的候选全部成行（带其 contextLength，缺则空——继承）。 */
+  const addSelected = (): void => {
+    const poolList = pool ?? [];
+    for (const m of poolList) {
+      if (!selected.has(m.name)) continue;
+      onAddRow(m.name, m.contextLength != null ? String(m.contextLength) : "");
+    }
+    setSelected(new Set());
     setPullOpen(false);
-    setManualOpen(true);
   };
 
   const closeManual = (): void => {
@@ -130,46 +146,85 @@ export function ModelManagerSection(props: {
     setManualOpen(false);
   };
 
-  const fallbackWindow = card?.defaultContextLength ?? card?.windowFallback;
+  const submitManual = (): void => {
+    if (!canAdd) return;
+    onAddRow(trimmedName, newCtx.trim());
+    setNewName("");
+    setNewCtx("");
+    setManualOpen(false);
+  };
 
-  const visiblePool = pool === null ? [] : newName.trim() === "" ? pool : pool.filter((m) => m.name.toLowerCase().includes(newName.trim().toLowerCase()));
+  const selectedCount = selected.size;
 
   return (
     <div className="model-manager">
       <div className="model-manager-head">{"模型"}</div>
-      {rows.map((row, i) => {
-        return (
-          <div key={i} className="model-row">
-            <input
-              type="text"
-              className="wudao-input ctl model-row-name"
-              aria-label={`模型名 ${row.name.trim() !== "" ? row.name : `第${i + 1}行`}`}
-              value={row.name}
-              onChange={(e) => onRowChange(i, { name: e.target.value })}
-            />
-            <input
-              type="text"
-              className="wudao-input ctl model-row-ctx"
-              aria-label={`上下文 ${row.name.trim() !== "" ? row.name : `第${i + 1}行`}`}
-              inputMode="numeric"
-              placeholder={fallbackWindow != null ? `继承 ${fallbackWindow}` : "继承供应商默认"}
-              value={row.ctx}
-              onChange={(e) => onRowChange(i, { ctx: e.target.value })}
-            />
-            <button
-              type="button"
-              className="ctl model-remove"
-              aria-label={`删除模型 ${row.name.trim() !== "" ? row.name : `第${i + 1}行`}`}
-              onClick={() => onRowRemove(i)}
-            >
-              {"✕"}
-            </button>
+      {rows.length === 0 ? (
+        <div className="model-empty">{"还没有配置模型 —— 点「拉取模型」从端点读取可用模型，或点「手动输入」自己加一行。"}</div>
+      ) : (
+        <div className="model-table">
+          <div className="model-thead">
+            <span>{"模型名"}</span>
+            <span className="model-ctx-col">{"上下文窗口"}</span>
+            <span />
           </div>
-        );
-      })}
-      {rows.length === 0 && !manualOpen ? <div className="model-empty muted">{"尚未配置模型 —— 先「拉取模型」，或手动输入"}</div> : null}
-      {/* 用户指令 12-17：添加行默认退役——默认只有「拉取模型」入口钮
-          （无模型时零空输入框在场）；手输行仅在菜单「手动输入…」选中后展开。 */}
+          {rows.map((row, i) => (
+            <div key={i} className="model-row">
+              <input
+                type="text"
+                className="wudao-input ctl model-row-name"
+                aria-label={`模型名 ${row.name.trim() !== "" ? row.name : `第${i + 1}行`}`}
+                placeholder="模型名"
+                value={row.name}
+                onChange={(e) => onRowChange(i, { name: e.target.value })}
+              />
+              <input
+                type="text"
+                className="wudao-input ctl model-row-ctx"
+                aria-label={`上下文 ${row.name.trim() !== "" ? row.name : `第${i + 1}行`}`}
+                inputMode="numeric"
+                placeholder={fallbackWindow != null ? `继承 ${fallbackWindow}` : "继承供应商默认"}
+                value={row.ctx}
+                onChange={(e) => onRowChange(i, { ctx: e.target.value })}
+              />
+              <button
+                type="button"
+                className="ctl model-remove"
+                aria-label={`移除模型 ${row.name.trim() !== "" ? row.name : `第${i + 1}行`}`}
+                onClick={() => onRowRemove(i)}
+              >
+                {"✕"}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* 两独立按钮：拉取模型（再点 = 收起候选）/ 手动输入（展开/收起手输行）。
+          每个按钮只做一件事（用户 2026-12-26 裁定）。 */}
+      <div className="model-tool-row">
+        <button
+          type="button"
+          className="ctl model-pull-toggle"
+          aria-label="拉取模型"
+          aria-expanded={pullOpen}
+          disabled={pulling || (baseUrl.trim() === "" && providerForPull === "")}
+          onClick={togglePull}
+        >
+          {pullOpen ? "收起候选" : "拉取模型"}
+        </button>
+        <button
+          type="button"
+          className="ctl model-manual-toggle"
+          aria-label="手动输入"
+          aria-expanded={manualOpen}
+          onClick={() => (manualOpen ? closeManual() : setManualOpen(true))}
+        >
+          {"手动输入"}
+        </button>
+      </div>
+
+      {/* 手动输入行：展开才出现；提交/取消后收回。 */}
       {manualOpen ? (
         <div className="model-add">
           <input
@@ -179,6 +234,12 @@ export function ModelManagerSection(props: {
             placeholder="模型名…"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                submitManual();
+              }
+            }}
           />
           <input
             type="text"
@@ -188,93 +249,73 @@ export function ModelManagerSection(props: {
             placeholder={fallbackWindow != null ? `留空 = 继承 ${fallbackWindow}` : "留空 = 继承供应商默认"}
             value={newCtx}
             onChange={(e) => setNewCtx(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                submitManual();
+              }
+            }}
           />
-          {/* 手输行收 ＋（提交）与 ✕（收回）两钮；拉取入口在手输行外
-              （.model-entry），不再重复在行内。 */}
-          <span className="model-add-actions">
-            <button
-              type="button"
-              className="ctl model-add-ok"
-              aria-label="添加模型"
-              disabled={!canAdd}
-              onClick={() => {
-                if (!canAdd) return;
-                onAddRow(trimmedName, newCtx.trim());
-                setNewName("");
-                setNewCtx("");
-                setManualOpen(false); // 提交后收回——回拉取先行的默认形
-              }}
-            >
-              {"＋"}
-            </button>
-            <button
-              type="button"
-              className="ctl model-add-cancel"
-              aria-label="收起手动输入"
-              onClick={closeManual}
-            >
-              {"✕"}
-            </button>
-          </span>
-          {trimmedName !== "" && !canAdd ? <span className="model-add-hint">{`该名称已配置——「${trimmedName}」在上方模型列表中`}</span> : null}
-        </div>
-      ) : (
-        <div className="model-entry">
           <button
             type="button"
-            className="ctl model-pull-toggle"
-            aria-label="拉取 /models"
-            aria-expanded={pullOpen}
-            disabled={pulling || isCreate}
-            onClick={togglePull}
+            className="ctl model-add-ok"
+            aria-label="添加模型"
+            disabled={!canAdd}
+            onClick={submitManual}
           >
-            {"拉取模型"}
-            {/* 用户裁定 12-18 全局禁文本三角字形：▾ 字符退役 → 下拉指示图标 */}
-            <IconChevronDown size={11} />
+            {"添加"}
           </button>
-        </div>
-      )}
-      {pullOpen && (pool !== null || pullError !== null) ? (
-        <div className="model-pull-menu" role="listbox" aria-label="可用模型">
-          {visiblePool.map((m) => {
-            const have = configured.has(m.name);
-            return (
-              <button
-                key={m.name}
-                type="button"
-                role="option"
-                aria-selected="false"
-                className="model-pull-opt"
-                disabled={have}
-                onClick={() => pickCandidate(m)}
-              >
-                <span className="model-pull-opt-name">{m.name}</span>
-                {m.contextLength != null ? <span className="model-pull-opt-ctx">{m.contextLength}</span> : null}
-                {have ? <span className="model-pull-opt-tag">{"已配置"}</span> : null}
-              </button>
-            );
-          })}
-          {pool !== null && visiblePool.length === 0 ? <div className="model-pull-empty">{"无匹配模型"}</div> : null}
-          {/* 用户指令 12-17：手动输入的次级路径——菜单底部的「手动输入…」
-              退路（拉取失败/目录为空/无匹配时它都在场）。 */}
-          <button
-            type="button"
-            role="option"
-            aria-selected="false"
-            className="model-pull-manual"
-            onClick={openManual}
-          >
-            {"手动输入…"}
+          <button type="button" className="ctl model-add-cancel" aria-label="收起手动输入" onClick={closeManual}>
+            {"取消"}
           </button>
+          {duplicate ? <span className="model-add-hint">{`该名称已配置——「${trimmedName}」在上方模型列表中`}</span> : null}
         </div>
       ) : null}
-      {pulling ? <div className="muted model-pulling">{"正在拉取 /models…"}</div> : null}
-      {pullError !== null ? (
-        <div className="model-pull-error test-result fail" data-state={pullError.state}>
-          <span>{pullError.message}</span>
-          <button type="button" className="ctl" onClick={pull}>
-            {"重试"}
-          </button>
+
+      {/* 候选面板（多选）：整页宽度里展开；每行 checkbox；底部「添加所选（N）」。 */}
+      {pullOpen && (pool !== null || pullError !== null || pulling) ? (
+        <div className="model-pull-panel" role="group" aria-label="可用模型">
+          {pulling ? (
+            <div className="model-pulling">{"正在拉取 /models…"}</div>
+          ) : pullError !== null ? (
+            <div className="model-pull-error test-result fail" data-state={pullError.state}>
+              <span>{pullError.message}</span>
+              <button type="button" className="ctl" onClick={pull}>
+                {"重试"}
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="model-pull-head">
+                <span>{"可用模型"}</span>
+                <span>{`${pool?.length ?? 0} 个`}</span>
+              </div>
+              <div className="model-pull-list">
+                {(pool ?? []).map((m) => {
+                  const have = configured.has(m.name);
+                  return (
+                    <label key={m.name} className={`model-pull-opt${have ? " have" : ""}`}>
+                      <input
+                        type="checkbox"
+                        checked={selected.has(m.name)}
+                        disabled={have}
+                        onChange={(e) => toggleCandidate(m.name, e.target.checked)}
+                      />
+                      <span className="model-pull-opt-name">{m.name}</span>
+                      <span className="model-pull-opt-ctx">{m.contextLength != null ? m.contextLength : "—"}</span>
+                      {have ? <span className="model-pull-opt-tag">{"已添加"}</span> : null}
+                    </label>
+                  );
+                })}
+              </div>
+              <div className="model-pull-foot">
+                <span>{selectedCount > 0 ? `已选 ${selectedCount} 个` : "勾选要添加的模型"}</span>
+                <button type="button" className="ctl model-add-selected" disabled={selectedCount === 0} onClick={addSelected}>
+                  {`添加所选（${selectedCount}）`}
+                </button>
+              </div>
+            </>
+          )}
         </div>
       ) : null}
     </div>

@@ -215,6 +215,8 @@ export interface InputBoxProps {
    *  submit 路由读同一真值）。缺席 = 本组件自持（bare 挂载旧行为）。 */
   readonly sideAskArmed?: boolean;
   readonly onSideAskArmedChange?: (armed: boolean) => void;
+  /** 2026-12-27 subagent-view — 子代理视图禁附件（不支持图片/文件）：附件 chip 禁用 + 拖放拒收。 */
+  readonly attachDisabled?: boolean;
 }
 
 interface SuggestState {
@@ -277,7 +279,7 @@ function mentionToken(line: string): string | undefined {
 }
 
 export function InputBox(props: InputBoxProps): React.JSX.Element {
-  const { busy, mode, commands, connected, onSubmit, onInterrupt, onShield, onCycleMode, draft, onDraftApplied, mention, onMentionApplied, history, onHistoryChange, idlePlaceholder, busyPlaceholder, controlsLead, controlsPrefix, controlsSuffix, slashChip, onSideAsk, onBufferChange, onImagesChange, imageSeed, onImageSeedApplied, onFilesChange, fileSeed, onFileSeedApplied, modelLabel, modelProvider, modelChoices, modelRecent, onPickModel, onPersistModelDefault, effort, efforts, onPickEffort, effortProviderLabel, onPersistEffortDefault, toolbarCompact, sideAskArmed, onSideAskArmedChange } = props;
+  const { busy, mode, commands, connected, onSubmit, onInterrupt, onShield, onCycleMode, draft, onDraftApplied, mention, onMentionApplied, history, onHistoryChange, idlePlaceholder, busyPlaceholder, controlsLead, controlsPrefix, controlsSuffix, slashChip, onSideAsk, onBufferChange, onImagesChange, imageSeed, onImageSeedApplied, onFilesChange, fileSeed, onFileSeedApplied, modelLabel, modelProvider, modelChoices, modelRecent, onPickModel, onPersistModelDefault, effort, efforts, onPickEffort, effortProviderLabel, onPersistEffortDefault, toolbarCompact, sideAskArmed, onSideAskArmedChange, attachDisabled } = props;
   const [value, setValue] = useState("");
   // 离线横幅迟滞（见文件头 import 注）：呈现门，不影响下方任何行为门。
   const offlineNotice = useOfflineNotice(!connected);
@@ -731,6 +733,7 @@ export function InputBox(props: InputBoxProps): React.JSX.Element {
     e.preventDefault();
     dragDepth.current = 0;
     setDragOver(false);
+    if (attachDisabled === true) return; // subagent-view: 附件不支持（拖放拒收）
     // ω99-55: a drop splits by kind — images keep their rail (the image
     // lane's own pre-flight refuses non-images with its notice), everything
     // else routes to the file lane (no type whitelist there).
@@ -913,7 +916,7 @@ export function InputBox(props: InputBoxProps): React.JSX.Element {
             type="button"
             className="chip attach"
             onClick={() => fileInputRef.current?.click()}
-            disabled={!connected}
+            disabled={!connected || attachDisabled === true}
             title="添加附件（图片或文件，最多各 9 张/个；也可直接拖入）"
             aria-label="添加附件"
           >

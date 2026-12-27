@@ -631,6 +631,9 @@ export async function createDriverSession(props: DriverSessionOptions): Promise<
   // stopTreeBox → 协调器武装）。空盒是工具面的安全缺省（派生零登记）；
   // driver 构造时武装后，Esc 的停止路径才能把前台子树一并计划进停止。
   const stopTreeBox: import("@wudao-org/core").StopTreeDispatchPort = {};
+  // 2026-12-27 subagent-view —— 子代理运行表登记盒：同一实例两头到（buildToolSet
+  // opts.subagentTrack 的登记点；driver 的 subagentTrackBox 回填 tracker）。
+  const subagentTrackBox: { current?: import("./subagent-tracker.js").SubagentTrackPort } = {};
   // M-Memory 弧第二半 — 长期记忆 runtime（boot 召回注入 + 会话终了沉淀）。
   // store：<ws>/.wudao/memory/memory.jsonl（与 M49 的 .wudao/memory.jsonl 物理
   // 分离，见 longterm-memory.ts 头注）；enabled 读分层设置 memory.enabled。
@@ -755,6 +758,8 @@ export async function createDriverSession(props: DriverSessionOptions): Promise<
       childMail,
       // stop-tree: 前台派生登记盒（任务工具派生点读写；driver 武装同一实例）。
       stopTree: stopTreeBox,
+      // 2026-12-27 subagent-view: 子代理运行表登记盒（driver 回填 tracker）。
+      subagentTrack: subagentTrackBox,
       // ω99-79: the subagent-delta box (the task tool forwards child deltas
       // onto it; the driver arms the SAME instance's sink at run start).
       subagentUpdateBox,
@@ -1129,6 +1134,8 @@ export async function createDriverSession(props: DriverSessionOptions): Promise<
     // stop-tree: 前台派生登记盒——与 buildToolSet opts.stopTree 同一实例；driver
     // 构造时武装 register/settle 指向其内部协调器。
     stopTreeBox,
+    // 2026-12-27 subagent-view: 子代理运行表登记盒（driver 回填 tracker）。
+    subagentTrackBox,
     // M61 §2: the driver fills this box with the /loop controller.
     loopBox,
     // ω99-13b: the driver fills this box with the /goal controller (same

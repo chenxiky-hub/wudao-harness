@@ -1,5 +1,4 @@
-import { mkdir } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 // M30 — the orchestration task tool (spec §A/§B/§C/§D wiring).
 //
 // Extends the M9 task tool with: `role` (roster lookup: workspace profiles
@@ -40,7 +39,7 @@ import {
   newSessionId,
 } from "@wudao-org/core";
 import { buildConfiguredHooks } from "../services/hooks-config.js";
-import type { LoopEvent, LoopOptions, ModelClient, ModelUsage, Tool, ForkContext, ChildSessionOptions, WriteScopeDeclaration, ImageBlock } from "@wudao-org/core";
+import type { LoopEvent, LoopOptions, ModelClient, ModelUsage, Tool, ForkContext, ChildSessionOptions, WriteScopeDeclaration } from "@wudao-org/core";
 import type { AgentRoleProfile } from "./core-bind.js";
 import { BUILTIN_ROLES, loadRoleProfiles } from "./core-bind.js";
 import type { ModelOverrides } from "./contract.js";
@@ -51,14 +50,7 @@ import { parseReportSchema, createFinalOutputTool, FINAL_OUTPUT_TOOL_NAME } from
 import { applyWriteScopeGuard } from "./write-scope-guard.js";
 // M64-B §B: agent memory — the role's persistent MEMORY.md (tier-routed,
 // spawn-injected, written back through the ordinary file tools).
-import {
-  agentMemoryPaths,
-  applyMemoryFileRouting,
-  buildMemoryInjection,
-  effectiveMemoryTier,
-  memoryPromptSection,
-  readAgentMemory,
-} from "./agent-memory.js";
+import { applyMemoryFileRouting } from "./agent-memory.js";
 import { resolveGlobalHome } from "../services/settings-layer.js";
 import { decorateChildGate } from "../services/ask-evidence.js";
 // ω99-43: durable child approval receipts — the face built at this spawn
@@ -71,7 +63,7 @@ import type { AgentBudgetSample } from "./budget.js";
 // delivers formatted child→parent messages onto).
 import { laneAsParentMail } from "./child-mail.js";
 import type { ChildMailLane } from "./child-mail.js";
-import { PARENT_MESSAGE_TOOL_NAME, CHILD_MESSAGE_TOOL_NAME } from "@wudao-org/core";
+import { PARENT_MESSAGE_TOOL_NAME, CHILD_MESSAGE_TOOL_NAME, createSteerMailbox, formatSteerText } from "@wudao-org/core";
 import type { JsonSchemaSubset } from "../workflow/structured-output.js";
 // ω99-5b §A: canonical schema bytes for the report-contract line (sorted keys
 // — deterministic, assertable, identical for JSON-equal schemas).
@@ -81,7 +73,7 @@ import { canonicalJson } from "../workflow/structured-output.js";
 import {
   BUILTIN_ROLE_NAMES, DEFAULT_CHILD_TURNS, PILOT_NUDGE,
   defaultChildToolsFor, parseJsonObject, parseImageIdsArg, subagentEventWithUsage,
-  stateWord, runChild, credentialPreflight,
+  stateWord, runChild, credentialPreflight, resolveMemorySurface, resolvePromptImages, liveSteerRouter,
 } from "./task-tool-support.js";
 import type { AgentsTaskToolOptions } from "./task-tool-support.js";
 export type { AgentsTaskToolOptions } from "./task-tool-support.js";
@@ -195,6 +187,8 @@ export function createAgentsTaskTool(options: AgentsTaskToolOptions): Tool {
           roster,
           ...(options.teams !== undefined ? { teams: options.teams } : {}),
           ...(options.childMail !== undefined ? { childMail: options.childMail } : {}),
+          // 2026-12-27 subagent-view: tracker 登记盒原样透传（缺席 → 零登记）。
+          ...(options.subagentTrack !== undefined ? { subagentTrack: options.subagentTrack } : {}),
           statsPath: options.statsPath ?? defaultStatsPath(options.workspaceRoot),
           hasNudged: () => nudged,
           markNudged: () => (nudged = true),
@@ -284,6 +278,8 @@ export async function executeTask(
     readonly childMail?: ChildMailLane;
     /** stop-tree: 前台派生登记口（缺省/空槽 → 零登记，派生路径逐字节不变）。 */
     readonly stopTree?: AgentsTaskToolOptions["stopTree"];
+    /** 2026-12-27 subagent-view: 子代理运行表登记盒（缺省/空槽 → 零登记）。 */
+    readonly subagentTrack?: AgentsTaskToolOptions["subagentTrack"];
   },
 ): Promise<{ content: string; isError?: boolean }> {
   const prompt = typeof args.prompt === "string" ? args.prompt : "";
@@ -378,8 +374,9 @@ export async function executeTask(
   // continuity this arc exists for). A session-fork deliberately stays
   // receipt-free v1: its writes belong to a NEW sidechain, so a fresh ask
   // is the honest behavior (and "no receipts" is exactly today's). A
-  // sessionless child (fork/shareContext/no session param) has no chain to
-  // ride — undefined face, byte-identical ask path.
+  // sessionless child (fork / shareContext — every other dispatch, including
+  // one that omits the session param, gets a fresh child session above) has
+  // no chain to ride — undefined face, byte-identical ask path.
   let childApprovals: ChildApprovalFace | undefined;
   if (session !== undefined && session.id !== undefined && session.mode !== "fork") {
     try {
@@ -424,6 +421,8 @@ export async function executeTask(
     const known = [...new Set([...BUILTIN_ROLE_NAMES, ...roster.profiles.keys()])].sort();
     return { content: `task failed: unknown role "${roleName}" (known: ${known.join(", ")})`, isError: true };
   }
+  // 2026-12-27 subagent-view: 默认 spawn 自动分配 child session（side-<id>.jsonl 持久化）；fork 除外——core 拒绝 fork+session。
+  if (session === undefined && !(shareContext || profile.id === "fork")) session = { mode: "new", id: newSessionId(), store: createJsonlSessionStore(join(ctx.workspaceRoot, ".wudao", "sessions")) };
   // M47 §2: language-block inheritance. When the parent conversation carries
   // the language directive, isolated children inherit it as a trailing line of
   // their brief (the child's own instruction, imperative, at the tail). Fork
@@ -486,34 +485,13 @@ export async function executeTask(
   // "no memory"). Fork children skip it (they replay the parent prompt); the
   // injection rides the child's OWN system prompt, bounded to the first 200
   // lines/25KB with a pruned marker when truncation applies.
+  // 2026-12-27 subagent-view 拆分：记忆注入面外提 task-tool-support.ts（逐字保语义）。
   let memorySection: string | undefined;
-  // Fix round 1 (MEDIUM): the admitted/routed path is the ROLE'S OWN memory
-  // directory (dirname of MEMORY.md) — never the tier root. A child reaches
-  // exactly its own memory; sibling roles' files (same tier) stay out of
-  // reach, and the user tier admits one role dir, not <globalHome>/agent-memory/**.
   let memoryDir: string | undefined;
   if (!shareContext && profile.id !== "fork") {
-    const tier = effectiveMemoryTier(profile.memory);
-    const paths = agentMemoryPaths(tier, profile.id, {
-      workspaceRoot: ctx.workspaceRoot,
-      globalHome: resolveGlobalHome(),
-    });
-    memoryDir = dirname(paths.file);
-    // A role with no memory file yet gets its memory DIRECTORY pre-created:
-    // write-back rides the ordinary write_file (no mkdir tool in most role
-    // sets), so the harness owns the layout and the first note lands.
-    const fileText = await readAgentMemory(paths.file);
-    if (fileText === undefined) await mkdir(memoryDir, { recursive: true }).catch(() => {});
-    const injection = fileText !== undefined ? buildMemoryInjection(fileText) : { body: "", truncated: false, droppedLines: 0 };
-    memorySection = memoryPromptSection({
-      tier: paths.tier,
-      role: profile.id,
-      file: paths.file,
-      content: injection.body,
-      truncated: injection.truncated,
-      fileExists: fileText !== undefined,
-      ...(fileText !== undefined && fileText.trim() === "" ? { fileEmpty: true } : {}),
-    });
+    const surface = await resolveMemorySurface({ profile, workspaceRoot: ctx.workspaceRoot });
+    memorySection = surface.memorySection;
+    memoryDir = surface.memoryDir;
   }
 
   // The effective child role: the profile with its tool list defaulted (the
@@ -629,49 +607,11 @@ export async function executeTask(
   // (never a silent image drop). Direction c: when the parent history has
   // images this dispatch did NOT attach, one deterministic meta line names
   // the ids so the parent can hand them off on a re-dispatch.
-  let promptImages: readonly ImageBlock[] | undefined;
-  let unattachedImagesNote: string | undefined;
-  {
-    const parentMessages = ctx.getForkContext?.()?.messages;
-    const historyImages: ImageBlock[] = [];
-    for (const m of parentMessages ?? []) {
-      if (m.role === "assistant") continue;
-      if (m.images !== undefined && m.images.length > 0) historyImages.push(...m.images);
-    }
-    if (imageIds.length > 0) {
-      if (parentMessages === undefined) {
-        return {
-          content: "task failed: images need the parent conversation — this context exposes no conversation view to resolve attachment ids against",
-          isError: true,
-        };
-      }
-      const byId = new Map(historyImages.map((b) => [b.ref.attachmentId, b]));
-      const refs: ImageBlock[] = [];
-      for (const id of imageIds) {
-        const block = byId.get(id);
-        if (block === undefined) {
-          return {
-            content: `task failed: unknown attachment id "${id}" — ids must name images in this conversation's history (see the receipt's unattached-images line for the available ids)`,
-            isError: true,
-          };
-        }
-        refs.push(block);
-      }
-      promptImages = refs;
-    }
-    if (promptImages !== undefined && session !== undefined && (session.mode === "resume" || session.mode === "fork")) {
-      return {
-        content: "task failed: images attach to a fresh child's first message — they cannot ride a resume/fork child session (its transcript replays as-is)",
-        isError: true,
-      };
-    }
-    const attached = new Set(imageIds);
-    const unattached = historyImages.filter((b) => !attached.has(b.ref.attachmentId));
-    if (unattached.length > 0) {
-      const ids = [...new Set(unattached.map((b) => b.ref.attachmentId))].sort();
-      unattachedImagesNote = `parent history has ${unattached.length} unattached image${unattached.length === 1 ? "" : "s"}: ${ids.join(", ")} (pass images:[...] to share)`;
-    }
-  }
+  // 2026-12-27 subagent-view 拆分：解析块外提 task-tool-support.ts（逐字保语义）。
+  const imagePlan = resolvePromptImages({ imageIds, parentMessages: ctx.getForkContext?.()?.messages, session });
+  if (!imagePlan.ok) return { content: imagePlan.content, isError: true };
+  const promptImages = imagePlan.promptImages;
+  const unattachedImagesNote = imagePlan.unattachedImagesNote;
 
   // Frozen roles (spec §A): caller overrides of provider/model/effort fail closed.
   const callerOverrides: ModelOverrides = {
@@ -855,6 +795,29 @@ export async function executeTask(
     // 生命周期归 agent_cancel）。finally 落定：任何收场（含核心派生前置
     // 校验抛错）都不留悬边。
     ctx.stopTree?.register?.(callId, session?.id);
+    // 2026-12-27 subagent-view: per-dispatch steer mailbox — a user steer of
+    // a RUNNING foreground child lands here and drains at the child loop's
+    // model-call boundary (same steering drain as background mailboxes).
+    const mailbox = createSteerMailbox();
+    const track = ctx.subagentTrack?.current;
+    if (track !== undefined && session?.id !== undefined) {
+      // 修 1（评审）：steer 路由跟当前活跃轮（resume 轮换用其新建 mailbox）。
+      const router = liveSteerRouter(
+        (text) => mailbox.submit(formatSteerText(text, "user")),
+        (text, steering) => runChild(ctx, {
+          childRole, prompt: text, forkFrom: undefined,
+          session: { mode: "resume", id: session!.id!, store: session!.store },
+          notes: [], model: childModel, allTools: childTools, budgetTurns,
+          steering, onEvent: (e: LoopEvent) => track.onChildEvent(callId, e),
+        }),
+      );
+      track.track({
+        id: callId, role: profile.id, description, sessionId: session.id, callId,
+        ...(track.currentToolCallId !== undefined ? { toolCallId: track.currentToolCallId } : {}),
+        steer: router.steer,
+        followUp: router.followUp,
+      });
+    }
     let runInfo: { turns: number; budgetLimited: boolean } | undefined;
     let answer: string;
     try {
@@ -877,8 +840,14 @@ export async function executeTask(
         ...(reportSchema !== undefined ? { finalTool: FINAL_OUTPUT_TOOL_NAME } : {}),
         // M80: the explicit image hand-off rides the child's first message.
         ...(promptImages !== undefined ? { promptImages } : {}),
+        steering: { take: () => mailbox.take() },
+        ...(track !== undefined ? { onEvent: (e: LoopEvent) => track.onChildEvent(callId, e) } : {}),
         onResult: (info) => { runInfo = info; },
       });
+      track?.settle(callId, "done");
+    } catch (err) {
+      track?.settle(callId, "failed");
+      throw err;
     } finally {
       ctx.stopTree?.settle?.(callId);
     }
@@ -892,6 +861,16 @@ export async function executeTask(
 
   // Background: spawn through the registry and return immediately. The
   // registry owns the child's lifecycle — it calls runSubagent itself.
+  // 2026-12-27 subagent-view: background 登记/事件/结算。spawn 前先备
+  // bgTrackCell（spawn 返回后回填 id），onSettle/onEvent 闭包经它查表。
+  const bgTrack = ctx.subagentTrack?.current;
+  const bgTrackCell: { id?: string } = {};
+  const bgBaseEvent = ctx.onSubagentUsage !== undefined
+    ? subagentEventWithUsage(ctx.onSubagentEvent, ctx.onSubagentUsage, childModel)
+    : ctx.onSubagentEvent;
+  const bgEvent = bgTrack !== undefined
+    ? (e: LoopEvent) => { if (bgTrackCell.id !== undefined) bgTrack.onChildEvent(bgTrackCell.id, e); bgBaseEvent?.(e); }
+    : bgBaseEvent;
   let spawned: ReturnType<import("./core-bind.js").AgentRegistry["spawn"]>;
   try {
     spawned = ctx.registry.spawn({
@@ -930,6 +909,7 @@ export async function executeTask(
       ...(parentCallId !== undefined ? { parentCallId } : {}),
       onSettle: (result) => {
         ctx.settleDispatch(callId);
+        if (bgTrackCell.id !== undefined) bgTrack?.settle(bgTrackCell.id, result.aborted === true ? "aborted" : result.ok ? "done" : "failed");
         if (budgetEnabled && result.turns !== undefined) {
           const sample: AgentBudgetSample = {
             turns: result.turns,
@@ -956,14 +936,33 @@ export async function executeTask(
       // ω99-8: with a recorder wired, the registry's onEvent thread carries
       // the cost observer (usage recorded first, isolated, then forwarded);
       // without one this stays the plain passthrough of the pre-ω99-8 path.
-      ...(ctx.onSubagentUsage !== undefined
-        ? { onEvent: subagentEventWithUsage(ctx.onSubagentEvent, ctx.onSubagentUsage, childModel) }
-        : ctx.onSubagentEvent !== undefined ? { onEvent: ctx.onSubagentEvent } : {}),
+      // 2026-12-27 subagent-view: tracker.onChildEvent 链在最前（bgEvent）。
+      ...(bgEvent !== undefined ? { onEvent: bgEvent } : {}),
     });
   } catch (err) {
     return { content: `task failed: ${err instanceof Error ? err.message : String(err)}`, isError: true };
   }
   ctx.recordDispatch(callId, { bgId: spawned.id, sessionId: session?.id, settled: false });
+  bgTrackCell.id = spawned.id;
+  if (bgTrack !== undefined && session?.id !== undefined) {
+    // 修 1（评审）：steer 路由跟当前活跃轮——resume 轮改走新 mailbox（原
+    // registry 条目已 settle，steer 会抛 already-settled）。
+    const router = liveSteerRouter(
+      (text) => ctx.registry.steer(spawned.id, text, "user"),
+      (text, steering) => runChild(ctx, {
+        childRole, prompt: text, forkFrom: undefined,
+        session: { mode: "resume", id: session!.id!, store: session!.store },
+        notes: [], model: childModel, allTools: childTools, budgetTurns,
+        steering, onEvent: (e: LoopEvent) => bgTrack.onChildEvent(spawned.id, e),
+      }),
+    );
+    bgTrack.track({
+      id: spawned.id, role: profile.id, description, sessionId: session.id, callId,
+      ...(bgTrack.currentToolCallId !== undefined ? { toolCallId: bgTrack.currentToolCallId } : {}),
+      steer: router.steer,
+      followUp: router.followUp,
+    });
+  }
 
   const firstHand = ctx.pilotProbe?.();
   const nudge = firstHand === false && !ctx.hasNudged() ? (ctx.markNudged(), PILOT_NUDGE) : undefined;

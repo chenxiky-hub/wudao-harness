@@ -183,7 +183,7 @@ export interface UiDriverPort {
   /** Probe GET ${endpoint}/models through the target provider (the
    *  testConnection key ladder + failure states); the request key never
    *  echoes back. */
-  settingsListModels?(provider: string, opts?: { readonly key?: string }): Promise<unknown>;
+  settingsListModels?(provider: string, opts?: { readonly key?: string; readonly baseUrl?: string; readonly wire?: string; readonly keyless?: boolean }): Promise<unknown>;
   /** 2026-12-01 provider-page rebuild: mint ONE registry row from a local-
    *  service preset (ollama | vllm), with the id auto-deduplicated against
    *  every existing row (base name → -2 → -3 …). Reply {ok:true,id} |
@@ -265,6 +265,10 @@ export interface UiDriverPort {
    *  vaulted). Session identity and the empty-text gate live in the driver
    *  handler; the relay stays shape-validation only. */
   sideQuestion?(sessionId: string, text: string): Promise<unknown>;
+  /** 2026-12-27 subagent-view — 子代理 transcript 读取。 */
+  subagentHistory?(id: string): Promise<unknown>;
+  /** 2026-12-27 subagent-view — 用户对子代理的 steer/追问。 */
+  subagentSteer?(id: string, text: string): Promise<unknown>;
   // M79 §4 — the attachment ops (OPTIONAL like the settings/file ops; a
   // driver without them gets a clean "unsupported" error). Same first-frame
   // auth as every op. The web composer (M79b) saves images here BEFORE

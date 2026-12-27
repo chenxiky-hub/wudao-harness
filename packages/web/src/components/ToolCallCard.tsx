@@ -209,6 +209,9 @@ export function ToolCallCard(props: {
   onOpenFile?: (path: string) => void;
   /** 错误结果里的重试缝（Task 2/3 消费）。 */
   onAction?: (text: string) => void;
+  /** 2026-12-27 subagent-view Task 7: task 条目的「查看子代理」入口 —
+   *  点击回调子代理 id（ChatColumn 接 sv.select）。缺席 → 按钮不渲染。 */
+  onOpenSubagent?: (id: string) => void;
 }): React.JSX.Element {
   const [open, setOpen] = useState(true);
   const { entry } = props;
@@ -258,11 +261,23 @@ export function ToolCallCard(props: {
         <span className="st" aria-hidden={true}>{entry.isError ? "✕" : <IconCheck size={13} />}</span>
         <span className="sr-only">{status === "err" ? "出错" : "完成"}</span>
         <span className="name">{entry.name}</span>
+        {/* 2026-12-27 subagent-view Task 7：task 条目的子代理身份徽标
+            （id · role）——只有在 subagent 字段在场时渲染。 */}
+        {entry.subagent !== undefined ? (
+          <span className="subagent-badge">{`${entry.subagent.id} · ${entry.subagent.role}`}</span>
+        ) : null}
         {dur !== "" ? <span className="dur">{dur}</span> : null}
       </button>
       {/* ω99-125: the deliverable receipt's card row — only on non-error
        *  entries carrying `file`; its absence keeps the DOM untouched. */}
       {entry.file !== undefined && !entry.isError ? <FileCardRow file={entry.file} /> : null}
+      {/* 2026-12-27 subagent-view Task 7：「查看子代理」——不能嵌在 head
+          button 内（button 嵌套 button 不合法），独立一行在 head 之后。 */}
+      {entry.subagent !== undefined && props.onOpenSubagent !== undefined ? (
+        <div className="tc-subagent">
+          <button type="button" className="open-subagent" onClick={() => props.onOpenSubagent!(entry.subagent!.id)}>查看子代理</button>
+        </div>
+      ) : null}
       {/* 用户报障 12-17：入参区展示完整入参——长入参挂 data-long（CSS 帽的
           挂钩）+ 展开钮（ToolInVal 内渲染）；短入参零标记零钮。 */}
       <div className="tc-in" data-long={isLongInput(entry.summary) ? "true" : undefined}>
@@ -411,8 +426,15 @@ function ToolOutBody({ entry, onAction }: { entry: ToolEntry; onAction?: (text: 
 export function RunToolCallCard(props: {
   readonly tool: LiveBusyTool;
   readonly onDetach?: (callId: string) => void;
+  /** 2026-12-27 终审 I4：运行中 task 卡的子代理实时进度（lastTool / turns）。 */
+  readonly progress?: { readonly lastTool?: string; readonly turns?: number };
 }): React.JSX.Element {
-  const { tool, onDetach } = props;
+  const { tool, onDetach, progress } = props;
+  const progressText = progress === undefined
+    ? ""
+    : [progress.lastTool ?? "", progress.turns !== undefined ? `第 ${progress.turns} 轮` : ""]
+        .filter((seg) => seg !== "")
+        .join(" · ");
   // 用户报障 12-17：长入参的展开/收起——与 settled 卡同规则（isLongInput
   // 同判；T7 时间半的 run→settled 入参行逐字节相等契约，同一 summary 在
   // 两态出同一 DOM 形）。
@@ -445,6 +467,7 @@ export function RunToolCallCard(props: {
           <TcInToggle expanded={inExpanded} onToggle={() => setInExpanded((v) => !v)} />
         ) : null}
       </div>
+      {progressText !== "" ? <div className="tc-progress">{progressText}</div> : null}
       {tailLines.length > 0 ? (
         <div className="tc-out">
           <span className="tc-label">出参</span>

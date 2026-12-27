@@ -34,6 +34,9 @@ import { PermissionModal } from "./PermissionModal.js";
 import { AskUserCards } from "./AskUserCards.js";
 import { SideQaLane } from "./SideQaLane.js";
 import { InputBox } from "./InputBox.js";
+// 2026-12-27 subagent-view — 底部子代理 tab 条 + 视图状态（App 持有，整对象线程化）。
+import { SubagentTabs } from "./SubagentTabs.js";
+import type { SubagentView } from "../use-subagent-view.js";
 // 147 走查弧 E（问题 1）：高级面欢迎态复用 146 弧 A 的可折叠摘要条——史区
 // 不再平铺工程原文通知（英文告警/绝对路径/MCP 全名）。
 import { BootSummaryBar } from "./BootSummaryBar.js";
@@ -101,6 +104,8 @@ export function ChatColumn(props: {
    *  takeover; the App-level holder survives them). */
   readonly inputHistory: InputHistory;
   readonly onInputHistory: (h: InputHistory) => void;
+  /** 2026-12-27 subagent-view — 子代理 tab 条/视图/输入路由（App 的 useSubagentView 整对象）。 */
+  readonly subagentView: SubagentView;
 }): React.JSX.Element {
   const {
     client, notify, status, view, gateStatus, viewModel, composerVM, recap, history,
@@ -109,9 +114,14 @@ export function ChatColumn(props: {
     onMentionApplied, onHistoryOpenFile, onErrorAction, onRecallSteer, onSteerNow, onDetachTool,
     onPickSession, onResumeLatest, onAskFromHistory, recoveryMorning, recoveryLine,
     commands, connected, composerTip, uiMode, editDraft, mentionArm, resumeRows,
-    clearPending, refreshGateStatus, inputHistory, onInputHistory,
+    clearPending, refreshGateStatus, inputHistory, onInputHistory, subagentView,
   } = props;
+  const sv = subagentView;
   const { viewingMain } = view;
+  // 2026-12-27 终审 I2：子代理 tab / 视图 / 路由都是主车道面——status.subagents
+  // 与 subagentHistory/subagentSteer 按主车道走，侧车道视图不展示主车道子代理。
+  const subSelected = viewingMain ? sv.selected : null;
+  const subTarget = subSelected === null ? undefined : sv.subs.find((s) => s.id === subSelected);
   const { onScroll: onChatScroll, jump: jumpToBottom, show: showJumpBottom } = jump;
   const { armedEdit, branchRefresh, forkBadgeKeys, onForkTurn, cancelArmedEdit } = branchFace;
   const { onBufferChange, onImagesChange, onImageSeedApplied, onFilesChange, onFileSeedApplied, seedDraft, imageSeed, fileSeed } = drafts;
@@ -189,7 +199,7 @@ export function ChatColumn(props: {
             在等你授权 → 点名一行，点名字走既有选中通路（onPickSession 的 busy
             拒答/占用提示原样）。无等待时 EmptyHero 字节同形（空数组不渲染点名
             行——组件内零噪音门）。 */}
-        {isConversationEmpty(history) ? (
+        {subSelected === null && isConversationEmpty(history) ? (
           <EmptyHero
             awaiting={awaitingNames}
             onOpenSession={onPickSession}
@@ -202,10 +212,31 @@ export function ChatColumn(props: {
             {...(bootNotices.length > 0 ? { systemRow: <BootSummaryBar notices={bootNotices} /> } : {})}
           />
         ) : null}
+        {subSelected !== null ? (
+          <div className="subagent-view" data-subagent-view={subSelected}>
+            <div className="subagent-head">
+              <span className="who">{subSelected}</span>
+              <span className="meta">
+                {subTarget !== undefined ? (
+                  <span
+                    className={`subagent-dot ${subTarget.status === "running" ? "running" : subTarget.status === "done" ? "done" : subTarget.status === "aborted" ? "aborted" : "failed"}`}
+                    aria-hidden={true}
+                  />
+                ) : null}
+                {`${subTarget !== undefined ? " " : ""}${subTarget?.role ?? ""} · ${subTarget?.description ?? ""}${subTarget !== undefined ? ` · ${subTarget.status === "running" ? "运行中" : "已结束"}` : ""}`}
+              </span>
+              <button type="button" className="subagent-back" onClick={() => sv.select(null)}>← 主对话</button>
+            </div>
+            <HistoryList history={sv.entries} notify={notify} onOpenSubagent={sv.select} />
+          </div>
+        ) : (
         <HistoryList
           history={history}
           onAction={onErrorAction}
           onOpenFile={onHistoryOpenFile}
+          /* 2026-12-27 subagent-view Task 7: task 卡「查看子代理」→ 切到该
+              子代理视图（sv.select 为 useCallback 稳定缝——memo 不破）。 */
+          onOpenSubagent={sv.select}
           /* ω99-258: the fork face — hover 岔开 (advanced/buddy 的共享列；SimpleMode
               与 pet 车道不挂此列，结构隔离零渲染) + 岔轮 ⑂ 徽标 (keys as a PROP —
               the memoized list re-renders on exactly the badge update). */
@@ -231,7 +262,8 @@ export function ChatColumn(props: {
              零改。 */
           hidePlainNotices={hidePlainNotices}
         />
-        {viewingMain && status?.planBoard != null ? (
+        )}
+        {subSelected === null && viewingMain && status?.planBoard != null ? (
           <PlanReview plan={status.planBoard} busy={busy} onSubmit={onSubmit} />
         ) : null}
         {/* 弧 C：LiveArea 是主车道的 live 面（副车道 v1 无 live 数据——车道
@@ -239,8 +271,13 @@ export function ChatColumn(props: {
             弧 G ③ 后 interrupt chip 已退役）。工具卡弧 Task 5：history
             与 HistoryList 同源线程进来——LiveArea 的 busy 行 dedup
             （busyToolHasCard）要对着史判断「这次写是否已落卡」。 */}
-        {busy && ask === null && view.live !== undefined ? (
-          <LiveArea live={view.live} history={history} onDetachTool={onDetachTool} />
+        {subSelected === null && busy && ask === null && view.live !== undefined ? (
+          <LiveArea
+            live={view.live}
+            history={history}
+            onDetachTool={onDetachTool}
+            subagents={viewingMain ? status?.subagents : undefined}
+          />
         ) : null}
       </div>
       <JumpBottomButton show={showJumpBottom} onJump={jumpToBottom} />
@@ -316,16 +353,29 @@ export function ChatColumn(props: {
         // 的同款接线，byte 级不重不漏。onPick/onOpenOther 复用 App 级既有缝：
         // pick 只动文件面板根，AgentRootCard 在同一列内问 agent 是否跟随。
         <>
+          {/* 2026-12-27 subagent-view — 底部子代理 tab 条（输入框上方，A 方案）。 */}
+          {viewingMain ? <SubagentTabs subs={sv.visible} selected={subSelected} onSelect={sv.select} onClose={sv.close} /> : null}
           {/* ω99-316 (/btw 侧问): the advanced column's side-QA lane —
               ABOVE the composer, OUTSIDE its mount semantics (an ask
               takeover keeps the bubbles; they are not composer state). */}
           <SideQaLane qas={sideQas} onPromote={promoteSideQa} />
           <InputBox
-          busy={busy}
+          busy={subSelected === null && busy}
           mode={(["workspace", "ask", "auto", "plan"] as const).includes(view.mode as never) ? (view.mode as ShieldMode) : "workspace"}
           commands={commands}
           connected={connected}
-          onSubmit={onSubmit}
+          onSubmit={(text, images, files) => {
+            if (subSelected !== null) {
+              // 评审修 1：子代理视图不支持附件——带附件的提交必须拒绝（返回
+              // false 让 lease 保留 rail/文本可重试），否则附件被静默丢弃。
+              if ((images?.length ?? 0) > 0 || (files?.length ?? 0) > 0) {
+                notify("子代理视图不支持附件——请切回主对话发送", "warn");
+                return false;
+              }
+              sv.send(text); return;
+            }
+            return onSubmit(text, images, files);
+          }}
           onInterrupt={onInterrupt}
           onShield={onShield}
           onCycleMode={onCycleMode}
@@ -338,7 +388,8 @@ export function ChatColumn(props: {
           onImageSeedApplied={onImageSeedApplied}
           onFilesChange={onFilesChange}
           onFileSeedApplied={onFileSeedApplied}
-          idlePlaceholder={composerTip}
+          idlePlaceholder={subSelected !== null ? (subTarget?.status === "running" ? `给 ${subSelected} 追加指令（下一次模型调用生效）…` : `继续 ${subSelected} 的会话…`) : composerTip}
+          attachDisabled={subSelected !== null}
           slashChip={true}
           // 输入框下方模型/强度 chips（spec 2026-08-28 §2.6）：模型走现有
           // ModelPicker 弹窗；强度提交 /effort 并刷新 settings 快照让 chip

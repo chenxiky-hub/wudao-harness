@@ -1,7 +1,7 @@
 # wudao core barrel surface snapshot (omega99-96 pin fixture)
 # caliber: comment-stripped export-name parse — see omega99-94 report §4.1;
 # audit-596/coarse-599 historical deltas are comment-position parse artifacts.
-# names: 758 (sorted; one identifier per line)
+# names: 759 (sorted; one identifier per line)
 # regenerate from the repo root:
 #   node scripts/count-barrel-exports.mjs --snapshot packages/core/src/index.ts > packages/core/tests/fixtures/barrel-surface.txt
 ABORTED_NOT_STARTED_TOOL_RESULT
@@ -301,6 +301,7 @@ SKILL_REINJECTED_PREFIX
 SLEEP_DEFAULT_MAX_SECONDS
 STALE_PENDING_WRITE_RESULT
 STEER_FROM_PARENT_PREFIX
+STEER_FROM_USER_PREFIX
 STEER_NO_EDGE_ERROR
 STOP_BLOCK_CAP
 SUBAGENT_DENIAL_CONTRACT_PREFIX

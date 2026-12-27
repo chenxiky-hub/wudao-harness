@@ -818,16 +818,14 @@ describe("ProviderDetail 模型配置反馈 2026-08-29 (mocked op client)", () =
   // ④ — 2026-12-01 §2: the pull + manual add moved INTO the form (the 「配置
   // 模型」 modal is gone). 用户指令 12-17：添加流改拉取先行——添加行默认退役，
   // 手动通道经拉取菜单的「手动输入…」退路。
-  it("④ fetch-first add flow (用户指令 12-17): the add row is retired by default; 「手动输入…」 in the pull menu expands it (no 配置模型 door)", async () => {
+  it("④ fetch-first add flow (用户指令 12-17 + 2026-12-26 重做): 添加行默认退役；「手动输入」是独立按钮，不是拉取菜单里的退路", async () => {
     const h = await renderDetail({ card: CUSTOM_CARD });
     expect([...h.container.querySelectorAll("button")].some((b) => b.textContent?.includes("拉取"))).toBe(true);
     // 添加行默认退役——空输入框不再常驻（拉取先行，先有目录再谈添加）。
     expect(h.container.querySelector(".model-add-name")).toBeNull();
     expect([...h.container.querySelectorAll("button")].some((b) => b.textContent === "配置模型")).toBe(false);
-    // 手动通道在拉取菜单的「手动输入…」退路里（次级路径不丢）。
-    click(btnByText(h.container, "拉取模型"));
-    await flush();
-    click(btnByText(h.container, "手动输入…"));
+    // 2026-12-26：手动输入是独立按钮（与拉取模型并列），不必先拉一次才展开。
+    click(btnByText(h.container, "手动输入"));
     await flush();
     expect(h.container.querySelector(".model-add-name")).not.toBeNull();
   });

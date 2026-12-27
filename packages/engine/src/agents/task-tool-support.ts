@@ -14,9 +14,11 @@ import {
   createShellTool,
   createTodoTool,
   createParentMessageTool,
+  createSteerMailbox,
+  formatSteerText,
   DEFAULT_MAX_IMAGES,
 } from "@wudao-org/core";
-import type { LoopEvent, LoopOptions, ModelClient, ModelUsage, Tool, ForkContext, ChildSessionOptions, ImageBlock } from "@wudao-org/core";
+import type { AgentMessage, LoopEvent, LoopOptions, ModelClient, ModelUsage, Tool, ForkContext, ChildSessionOptions, ImageBlock } from "@wudao-org/core";
 import type { AgentRoleProfile } from "./core-bind.js";
 import { BUILTIN_ROLES } from "./core-bind.js";
 import type { ModelOverrides } from "./contract.js";
@@ -25,9 +27,21 @@ import { decorateChildGate } from "../services/ask-evidence.js";
 import { laneAsParentMail } from "./child-mail.js";
 // 125 项 3：usage 行的 per-child 身份（goal 上卷的去重键）。
 import { randomUUID } from "node:crypto";
+import { mkdir } from "node:fs/promises";
+import { dirname } from "node:path";
 import type { ChildMailLane } from "./child-mail.js";
 import type { ChildApprovalFace } from "./child-approvals.js";
 import type { executeTask } from "./task-tool.js";
+// 2026-12-27 subagent-view 拆分：记忆注入块与图片交接块自 task-tool.ts 外提
+//（把压力推向拆分——task-tool.ts 处 1000 行硬帽边界）。
+import {
+  agentMemoryPaths,
+  buildMemoryInjection,
+  effectiveMemoryTier,
+  memoryPromptSection,
+  readAgentMemory,
+} from "./agent-memory.js";
+import { resolveGlobalHome } from "../services/settings-layer.js";
 
 export const BUILTIN_ROLE_NAMES: readonly string[] = [...BUILTIN_ROLES.keys()];
 
@@ -162,6 +176,9 @@ export interface AgentsTaskToolOptions {
    *  immediately — their lifecycle belongs to agent_cancel). Absent/unarmed
    *  slots → no bookkeeping, every dispatch byte-identical. */
   readonly stopTree?: import("@wudao-org/core").StopTreeDispatchPort;
+  /** 2026-12-27 subagent-view — 子代理运行表登记盒（driver 回填 tracker；
+   *  派发时登记、settle 回写、子事件更新——缺席 → 零登记）。 */
+  readonly subagentTrack?: { current?: import("../driver/subagent-tracker.js").SubagentTrackPort };
 }
 
 export const PILOT_NUDGE =
@@ -233,6 +250,13 @@ export async function runChild(
     readonly finalTool?: string;
     /** M31 §2: telemetry receipt for budget sampling (sync children). */
     readonly onResult?: (info: { turns: number; budgetLimited: boolean }) => void;
+    /** 2026-12-27 subagent-view: per-dispatch observer (SubagentTracker's
+     *  onChildEvent) chained AROUND the shared usage/event stream — tracker
+     *  runs first, then the existing ctx observer. Absent ⇒ unchanged. */
+    readonly onEvent?: (event: LoopEvent) => void;
+    /** 2026-12-27 subagent-view: per-dispatch steer queue (foreground mailbox
+     *  → the child loop's steering drain). Absent ⇒ no key. */
+    readonly steering?: LoopOptions["steering"];
   },
 ): Promise<string> {
   // M41: the fuse is always stated — budgetTurns > role maxTurns > the
@@ -245,14 +269,21 @@ export async function runChild(
     // ω99-86: the guarded live effort — the foreground twin of the
     // background spawn's conditional spread (absent ⇒ no key).
     ...(o.effortSent !== undefined ? { effortSent: o.effortSent } : {}),
+    // 2026-12-27 subagent-view: per-dispatch steer queue (absent ⇒ no key).
+    ...(o.steering !== undefined ? { steering: o.steering } : {}),
   };
   // ω99-8: with a recorder wired, the child's stream passes through the cost
   // observer (usage → recorder first, isolated, then forwarded VERBATIM);
   // without one onEvent stays ctx.onSubagentEvent itself (byte-identical to
   // the pre-ω99-8 spread below).
-  const onEvent = ctx.onSubagentUsage !== undefined
+  const baseEvent = ctx.onSubagentUsage !== undefined
     ? subagentEventWithUsage(ctx.onSubagentEvent, ctx.onSubagentUsage, o.model ?? ctx.model)
     : ctx.onSubagentEvent;
+  // 2026-12-27 subagent-view: the per-dispatch observer (SubagentTracker)
+  // chains AHEAD of the shared stream — tracker first, then base observer.
+  const onEvent = o.onEvent !== undefined
+    ? (e: LoopEvent) => { o.onEvent!(e); baseEvent?.(e); }
+    : baseEvent;
   const answer = await runSubagent({
     model: o.model ?? ctx.model,
     allTools: o.allTools,
@@ -352,3 +383,124 @@ export async function credentialPreflight(model: ModelClient): Promise<string | 
   }
 }
 
+
+// ---------------------------------------------------------------------------
+// 2026-12-27 subagent-view 拆分：task-tool.ts 处 1000 行硬帽边界——两段纯
+// 支撑逻辑外提（记忆注入面 + 图片交接解析）。语义逐字保留，仅换居所。
+// ---------------------------------------------------------------------------
+
+/** M64-B §B: the role's persistent memory, resolved at spawn (the tier-
+ *  routed MEMORY.md read + bounded injection + pre-created directory when
+ *  the file is absent). Fork children skip it (they replay the parent
+ *  prompt) — the caller only calls this for isolated/worktree dispatches.
+ *  Also returns the admission dir (dirname of MEMORY.md) so the write-scope
+ *  guard can always allow the role's OWN memory dir. */
+export async function resolveMemorySurface(o: {
+  readonly profile: AgentRoleProfile;
+  readonly workspaceRoot: string;
+}): Promise<{ readonly memorySection: string; readonly memoryDir: string }> {
+  // Fix round 1 (MEDIUM): the admitted/routed path is the ROLE'S OWN memory
+  // directory (dirname of MEMORY.md) — never the tier root. A child reaches
+  // exactly its own memory; sibling roles' files (same tier) stay out of
+  // reach, and the user tier admits one role dir, not <globalHome>/agent-memory/**.
+  const tier = effectiveMemoryTier(o.profile.memory);
+  const paths = agentMemoryPaths(tier, o.profile.id, {
+    workspaceRoot: o.workspaceRoot,
+    globalHome: resolveGlobalHome(),
+  });
+  const memoryDir = dirname(paths.file);
+  // A role with no memory file yet gets its memory DIRECTORY pre-created:
+  // write-back rides the ordinary write_file (no mkdir tool in most role
+  // sets), so the harness owns the layout and the first note lands.
+  const fileText = await readAgentMemory(paths.file);
+  if (fileText === undefined) await mkdir(memoryDir, { recursive: true }).catch(() => {});
+  const injection = fileText !== undefined ? buildMemoryInjection(fileText) : { body: "", truncated: false, droppedLines: 0 };
+  const memorySection = memoryPromptSection({
+    tier: paths.tier,
+    role: o.profile.id,
+    file: paths.file,
+    content: injection.body,
+    truncated: injection.truncated,
+    fileExists: fileText !== undefined,
+    ...(fileText !== undefined && fileText.trim() === "" ? { fileEmpty: true } : {}),
+  });
+  return { memorySection, memoryDir };
+}
+
+/** M80 (direction b + c): resolve the named attachment ids against the
+ *  PARENT conversation (images ride user turns and tool results; assistant
+ *  history never carries them). Fail-closed: an id absent from the parent
+ *  history — or a session with no parent view at all — refuses the spawn
+ *  (never a silent image drop). Direction c: when the parent history has
+ *  images this dispatch did NOT attach, one deterministic meta line names
+ *  the ids so the parent can hand them off on a re-dispatch. */
+export function resolvePromptImages(o: {
+  readonly imageIds: readonly string[];
+  readonly parentMessages: readonly AgentMessage[] | undefined;
+  readonly session: ChildSessionOptions | undefined;
+}):
+  | { readonly ok: true; readonly promptImages?: readonly ImageBlock[]; readonly unattachedImagesNote?: string }
+  | { readonly ok: false; readonly content: string } {
+  const historyImages: ImageBlock[] = [];
+  for (const m of o.parentMessages ?? []) {
+    if (m.role === "assistant") continue;
+    if (m.images !== undefined && m.images.length > 0) historyImages.push(...m.images);
+  }
+  let promptImages: readonly ImageBlock[] | undefined;
+  if (o.imageIds.length > 0) {
+    if (o.parentMessages === undefined) {
+      return {
+        ok: false,
+        content: "task failed: images need the parent conversation — this context exposes no conversation view to resolve attachment ids against",
+      };
+    }
+    const byId = new Map(historyImages.map((b) => [b.ref.attachmentId, b]));
+    const refs: ImageBlock[] = [];
+    for (const id of o.imageIds) {
+      const block = byId.get(id);
+      if (block === undefined) {
+        return {
+          ok: false,
+          content: `task failed: unknown attachment id "${id}" — ids must name images in this conversation's history (see the receipt's unattached-images line for the available ids)`,
+        };
+      }
+      refs.push(block);
+    }
+    promptImages = refs;
+  }
+  if (promptImages !== undefined && o.session !== undefined && (o.session.mode === "resume" || o.session.mode === "fork")) {
+    return {
+      ok: false,
+      content: "task failed: images attach to a fresh child's first message — they cannot ride a resume/fork child session (its transcript replays as-is)",
+    };
+  }
+  const attached = new Set(o.imageIds);
+  const unattached = historyImages.filter((b) => !attached.has(b.ref.attachmentId));
+  let unattachedImagesNote: string | undefined;
+  if (unattached.length > 0) {
+    const ids = [...new Set(unattached.map((b) => b.ref.attachmentId))].sort();
+    unattachedImagesNote = `parent history has ${unattached.length} unattached image${unattached.length === 1 ? "" : "s"}: ${ids.join(", ")} (pass images:[...] to share)`;
+  }
+  return {
+    ok: true,
+    ...(promptImages !== undefined ? { promptImages } : {}),
+    ...(unattachedImagesNote !== undefined ? { unattachedImagesNote } : {}),
+  };
+}
+
+/** 2026-12-27 subagent-view（评审修 1）：steer 路由跟当前活跃轮。首轮用
+ *  调用方给的 initial；followUp 起 resume 轮时新建 mailbox 并重绑 active。 */
+export function liveSteerRouter(
+  initial: (text: string) => void,
+  resumed: (text: string, steering: NonNullable<LoopOptions["steering"]>) => Promise<unknown>,
+): { readonly steer: (text: string) => void; readonly followUp: (text: string) => Promise<void> } {
+  let active = initial;
+  return {
+    steer: (text: string) => active(text),
+    followUp: (text: string) => {
+      const mb = createSteerMailbox();
+      active = (t: string) => mb.submit(formatSteerText(t, "user"));
+      return resumed(text, { take: () => mb.take() }).then(() => undefined);
+    },
+  };
+}

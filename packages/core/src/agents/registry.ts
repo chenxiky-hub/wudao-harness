@@ -254,12 +254,15 @@ export interface AgentRegistry {
   status(id: string): AgentStatusInfo | undefined;
   cancel(id: string): boolean;
   abortAll(): void;
-  /** ω99-60: submit one steer to a queued-or-running child's mailbox — the
-   *  text lands on that child's next model call (the loop's steering drain),
-   *  already formatted with the unforgeable parent attribution. Typed
-   *  errors: unknown id; a settled child (done|failed|aborted). A QUEUED
+  /** ω99-60 + 2026-12-27 subagent-view: submit one steer to a queued-or-running
+   *  child's mailbox — the text lands on that child's next model call (the
+   *  loop's steering drain). The attribution is composed inside the registry /
+   *  tracker (formatSteerText) — the model (`message_child`) never supplies
+   *  `from`: the default "parent" stamps `[steer from parent]`, and "user" (a
+   *  human steer via the subagent-view composer) stamps `[steer from user]`.
+   *  Typed errors: unknown id; a settled child (done|failed|aborted). A QUEUED
    *  child accepts (the mailbox accumulates until the child starts). */
-  steer(id: string, content: string): void;
+  steer(id: string, content: string, from?: "parent" | "user"): void;
 }
 
 export function createAgentRegistry(options: AgentRegistryOptions): AgentRegistry {
@@ -629,7 +632,7 @@ export function createAgentRegistry(options: AgentRegistryOptions): AgentRegistr
     // live predicate settle/cancel use (queued|running): a settled child
     // (done|failed|aborted) refuses — an awaited child stays running, so a
     // steer during a pending agent_await is legal (pinned by test).
-    steer(id: string, content: string): void {
+    steer(id: string, content: string, from: "parent" | "user" = "parent"): void {
       const entry = entries.get(id);
       if (entry === undefined) {
         throw new Error(`unknown agent id: ${id}`);
@@ -637,8 +640,7 @@ export function createAgentRegistry(options: AgentRegistryOptions): AgentRegistr
       if (entry.status !== "queued" && entry.status !== "running") {
         throw new Error(`agent ${id} already settled (status: ${entry.status}) — steer is only possible while queued or running`);
       }
-      // The attribution is composed HERE — the model never supplies it.
-      entry.mailbox.submit(formatSteerText(content));
+      entry.mailbox.submit(formatSteerText(content, from));
     },
 
     abortAll,

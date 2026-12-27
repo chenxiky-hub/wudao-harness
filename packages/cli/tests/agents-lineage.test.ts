@@ -180,6 +180,18 @@ describe("task tool — callIds + budget wiring", () => {
     const spawn = await t.execute({ description: "w", prompt: "p", background: true, role: "coder", suggestBudget: false });
     expect(spawn.content).toContain('"budget":{"suggested":20}'); // the role default, NOT the median 10
   });
+
+  it("默认 spawn（无 session 参数）自动分配 child session 并落 sidechain 文件", async () => {
+    const registry = createSessionRegistry();
+    const model = recordingModel([answer("auto-session done")]);
+    const t = task(model, registry);
+    const r = await t.execute({ description: "auto", prompt: "p", background: true });
+    expect(r.content).toContain('"session":{"mode":"new","id":"');
+    await registry.awaitAgents({ ids: ["bg-1"], mode: "all" });
+    const id = /"session":\{"mode":"new","id":"([^"]+)"/.exec(r.content)?.[1] as string;
+    const { readdirSync } = await import("node:fs");
+    expect(readdirSync(join(root, ".wudao", "sessions"))).toContain(`side-${id}.jsonl`);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -208,12 +220,15 @@ describe("task tool — resumeFrom lineage", () => {
     await registry.awaitAgents({ ids: ["bg-1"], mode: "all" });
   });
 
-  it("a source that ran without a child session cannot be resumed", async () => {
+  it("a shareContext fork source has no child session — resumeFrom refuses", async () => {
     const registry = createSessionRegistry();
-    const model = recordingModel([answer("no session")]);
-    const t = task(model, registry);
-    await t.execute({ description: "s", prompt: "p", background: true });
-    await registry.awaitAgents({ ids: ["bg-1"], mode: "all" });
+    const model = recordingModel([answer("forked")]);
+    const t = task(model, registry, {
+      // fork 子代理需要父上下文：给 getForkContext 一个空壳
+      getForkContext: () => ({ systemPrompt: "s", tools: [], messages: [] }),
+    });
+    await t.execute({ description: "f", prompt: "p", shareContext: true });
+    // fork 走同步分支（recordDispatch settled:true 且无 sessionId）
     const r = await t.execute({ description: "r", prompt: "p", background: true, resumeFrom: "t-1" });
     expect(r.isError).toBe(true);
     expect(r.content).toContain("child session");
