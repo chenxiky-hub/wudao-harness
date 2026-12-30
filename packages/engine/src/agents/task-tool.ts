@@ -105,9 +105,11 @@ export function createAgentsTaskTool(options: AgentsTaskToolOptions): Tool {
   const built: Tool = buildTool({
     name: "task",
     promptSnippet: "spawn a focused subagent — its report is the only thing that returns",
+    // 2026-12-28 上下文收集弧 6：M24 declaration — promptGuidelines are model-visible = ONE cross-version cold turn (cold turn expected); frozen within a session.
     promptGuidelines: [
       "Give it a complete, self-contained brief; a child cannot see this conversation.",
-      "Use it to keep bulky exploration out of your context — do not redo its work yourself.",
+      "Use it for breadth — a whole area or many files — not as a substitute for reading the files you will change.",
+      "A child's report is a map, not evidence: open the files its findings hinge on yourself (read_file) before you change or rely on them.",
     ],
     description:
       "Launch a sub-agent for a focused task. Returns its final report (child transcripts never enter this conversation). " +

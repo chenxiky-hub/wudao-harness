@@ -15,6 +15,7 @@ import {
   createPythonKernelTool,
   createGlobTool,
   createGrepTool,
+  createListDirTool,
   createTodoTool,
   createSleepTool,
   createNotebookTool,
@@ -331,11 +332,15 @@ export function isCompanionDirectiveText(text: string): boolean {
  *  Plan8.9 —— schedule_wakeup 出列：directive 合同不再点名它（arm 档退役——
  *  3~10min 心跳就是下一轮），且宠物车道的 cron 是 inert（实测模型调它被拒后
  *  直接放弃行动改报"唤醒托底不可用"——一个用不上的工具留在名单里只会教会
- *  模型依赖一个不存在的后门）。 */
+ *  模型依赖一个不存在的后门）。
+ *  2026-12-28 上下文收集弧 5：list_dir 入白名单（只读目录列举——grep 并列的
+ *  read 类；companion turn 的检索面跟随主工具池的只读族）。M24：directive
+ *  轮的过滤工具数组字节变化 = 一次性跨版本冷轮（cold turn expected）。 */
 export const COMPANION_TURN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "read_file",
   "glob",
   "grep",
+  "list_dir",
   "memory_search",
   "memory_save",
   "person_save",
@@ -412,7 +417,7 @@ export function buildToolSet(opts: {
   readonly workspaceRoot: string;
   /** workspace-ux B2: the switchable agent-root box, SHARED with the driver
    *  (AgentDriverOptions.agentRootBox — applyAgentRoot writes it). Present →
-   *  the builtin file tools (read_file/glob/grep/write_file/edit), shell,
+   *  the builtin file tools (read_file/glob/grep/list_dir/write_file/edit), shell,
    *  and run_script's child cwd read the root through it AT EXECUTION TIME, so
    *  an agentRootSwitch re-roots mid-session without rebuilding the tool array
    *  (definitions stay byte-identical — the tool-list prefix, and therefore
@@ -755,9 +760,16 @@ export function buildToolSet(opts: {
   // store, the task tool's sidechains, todo's plan.md, the diagnostics layer)
   // keep the boot root.
   const agentRootBox = opts.agentRootBox ?? { current: opts.workspaceRoot };
+  // 2026-12-28 上下文收集弧 5：M24 declaration — the main tool array gains
+  // list_dir (readOnlyTools order [glob, grep, list_dir] → main tool order
+  // read_file, glob, grep, list_dir, write_file, …) and grep switches to the
+  // production rg backend (preferRipgrep: true; tool definition bytes are
+  // unchanged) = ONE cross-version cold turn (cold turn expected); frozen
+  // within a session (the array is built once at session start).
   const readOnlyTools = [
     createGlobTool({ get workspaceRoot() { return agentRootBox.current; } }),
-    createGrepTool({ get workspaceRoot() { return agentRootBox.current; } }),
+    createGrepTool({ get workspaceRoot() { return agentRootBox.current; }, preferRipgrep: true }),
+    createListDirTool({ get workspaceRoot() { return agentRootBox.current; } }),
   ];
   const readFile = createReadFileTool({
     get workspaceRoot() { return agentRootBox.current; },
@@ -911,7 +923,8 @@ export function buildToolSet(opts: {
   const childToolsFor = (root: string): readonly Tool[] => [
     createReadFileTool({ workspaceRoot: root }),
     createGlobTool({ workspaceRoot: root }),
-    createGrepTool({ workspaceRoot: root }),
+    createGrepTool({ workspaceRoot: root, preferRipgrep: true }),
+    createListDirTool({ workspaceRoot: root }),
     createWriteFileTool({ workspaceRoot: root, ...(opts.writeVerify ? { writeVerify: opts.writeVerify } : {}), ...(diagnostics ? { diagnostics } : {}) }),
     createEditTool({ workspaceRoot: root, ...(opts.writeVerify ? { writeVerify: opts.writeVerify } : {}), ...(diagnostics ? { diagnostics } : {}) }),
     createShellTool({ workspaceRoot: root, ...(opts.sandbox ? { sandbox: opts.sandbox } : {}), ...(opts.loginShellEnv !== undefined ? { loginShellEnv: opts.loginShellEnv } : {}), ...(opts.sessionSecrets !== undefined ? { sessionSecrets: opts.sessionSecrets } : {}) }),

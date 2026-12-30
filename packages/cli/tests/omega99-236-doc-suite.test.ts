@@ -155,6 +155,9 @@ describe("ω99-236 R1(c) — permission 双 Set 展开后内容等值", () => {
         // 持久 bash（prime #3640）：shell_read 入册（后到者吸收纪律——
         // monitor_read 直系同族：读 .wudao/shells 的 harness 运行时数据）。
         "shell_read",
+        // 2026-12-28 上下文收集弧 5：list_dir 入册（只读目录列举——
+        // grep 并列的 read 类）。后到者吸收纪律。
+        "list_dir",
         ...DOC_SUITE_READ_TOOLS,
       ].sort(),
     );

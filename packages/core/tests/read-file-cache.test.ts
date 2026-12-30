@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { join } from "node:path";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { createReadFileTool } from "../src/tools/read-file.js";
+import { createReadFileTool, addLineNumbers } from "../src/tools/read-file.js";
 import type { AgentMessage } from "../src/types.js";
 
 const TRUNCATION_HINT = /— call again with offset=(\d+)\)$/;
@@ -17,12 +17,12 @@ describe("read_file pagination (dual cap)", () => {
   beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "rf-page-")); });
   afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
-  it("returns small files verbatim (no pagination artifacts)", async () => {
+  it("returns small files in full (no pagination artifacts, numbered)", async () => {
     const body = "line one\nline two\n";
     await writeFile(join(root, "small.txt"), body, "utf8");
     const res = await createReadFileTool({ workspaceRoot: root }).execute({ path: "small.txt" });
     expect(res.isError).toBeFalsy();
-    expect(res.content).toBe(body);
+    expect(res.content).toBe(addLineNumbers(body.replace(/\n$/, ""), 1));
   });
 
   it("returns an empty file verbatim (no pagination error)", async () => {
@@ -37,9 +37,9 @@ describe("read_file pagination (dual cap)", () => {
     await writeFile(join(root, "big.txt"), `${lines.join("\n")}\n`, "utf8");
     const res = await createReadFileTool({ workspaceRoot: root }).execute({ path: "big.txt" });
     expect(res.isError).toBeFalsy();
-    expect(res.content.startsWith("line-1\nline-2\n")).toBe(true);
-    expect(res.content).toContain("line-2000\n");
-    expect(res.content).not.toContain("\nline-2001\n");
+    expect(res.content.startsWith("     1→line-1\n     2→line-2\n")).toBe(true);
+    expect(res.content).toContain("  2000→line-2000\n");
+    expect(res.content).not.toContain("2001→line-2001");
     const m = TRUNCATION_HINT.exec(res.content.split("\n").at(-1) ?? "");
     expect(m?.[1]).toBe("2001");
     expect(res.content).toContain("500 more lines");
@@ -52,7 +52,7 @@ describe("read_file pagination (dual cap)", () => {
     const res = await createReadFileTool({ workspaceRoot: root }).execute({ path: "wide.txt" });
     expect(res.isError).toBeFalsy();
     const body = res.content.slice(0, res.content.lastIndexOf("\n…"));
-    expect(body.length).toBeLessThanOrEqual(50 * 1024 + 1);
+    expect(body.length).toBeLessThanOrEqual(50 * 1024 + 7 * body.split("\n").length);
     expect(TRUNCATION_HINT.test(res.content)).toBe(true);
     expect(res.content).toContain("more KB");
   });
@@ -62,10 +62,10 @@ describe("read_file pagination (dual cap)", () => {
     await writeFile(join(root, "ten.txt"), `${lines.join("\n")}\n`, "utf8");
     const res = await createReadFileTool({ workspaceRoot: root }).execute({ path: "ten.txt", offset: 4, limit: 3 });
     expect(res.isError).toBeFalsy();
-    expect(res.content).toBe("L4\nL5\nL6\n… (4 more lines / 0 more KB — call again with offset=7)");
+    expect(res.content).toBe(addLineNumbers("L4\nL5\nL6", 4) + "\n… (4 more lines / 0 more KB — call again with offset=7)");
     // The final window ends flush with the file: no trailer.
     const last = await createReadFileTool({ workspaceRoot: root }).execute({ path: "ten.txt", offset: 8, limit: 3 });
-    expect(last.content).toBe("L8\nL9\nL10");
+    expect(last.content).toBe(addLineNumbers("L8\nL9\nL10", 8));
   });
 
   it("offset past the end is a friendly error, not a throw", async () => {
@@ -92,6 +92,14 @@ describe("read_file pagination (dual cap)", () => {
     expect(tool.description).toContain("limit");
     expect(tool.description).toContain("force");
   });
+
+  it("numbers lines in CC Read format, starting at offset", async () => {
+    await writeFile(join(root, "num.txt"), "a\nb\nc\n", "utf8");
+    const res = await createReadFileTool({ workspaceRoot: root }).execute({ path: "num.txt" });
+    expect(res.content).toBe("     1→a\n     2→b\n     3→c");
+    const page = await createReadFileTool({ workspaceRoot: root }).execute({ path: "num.txt", offset: 2, limit: 1 });
+    expect(page.content).toBe("     2→b\n… (1 more line / 0 more KB — call again with offset=3)");
+  });
 });
 
 describe("read_file zero-repeat elision (B1)", () => {
@@ -101,6 +109,8 @@ describe("read_file zero-repeat elision (B1)", () => {
 
   const FILE = "note.txt";
   const BODY = "THE-CONTENT-SENTINEL-42\nsecond line\n";
+  // The tool's model-visible output is the numbered rendering of BODY.
+  const NUMBERED_BODY = addLineNumbers(BODY.replace(/\n$/, ""), 1);
 
   async function seed(): Promise<void> {
     await writeFile(join(root, FILE), BODY, "utf8");
@@ -110,7 +120,7 @@ describe("read_file zero-repeat elision (B1)", () => {
     await seed();
     const probe = (): AgentMessage[] => [
       { role: "user", content: "read it" },
-      { role: "tool", toolCallId: "c1", name: "read_file", content: BODY },
+      { role: "tool", toolCallId: "c1", name: "read_file", content: NUMBERED_BODY },
     ];
     const res = await createReadFileTool({ workspaceRoot: root, contextProbe: probe }).execute({ path: FILE });
     expect(res.isError).toBeFalsy();
@@ -128,23 +138,23 @@ describe("read_file zero-repeat elision (B1)", () => {
     ];
     const res = await createReadFileTool({ workspaceRoot: root, contextProbe: probe }).execute({ path: FILE });
     expect(res.isError).toBeFalsy();
-    expect(res.content).toBe(BODY);
+    expect(res.content).toBe(NUMBERED_BODY);
   });
 
   it("force=true bypasses the elision even when content is present", async () => {
     await seed();
     const probe = (): AgentMessage[] => [
-      { role: "tool", toolCallId: "c1", name: "read_file", content: BODY },
+      { role: "tool", toolCallId: "c1", name: "read_file", content: NUMBERED_BODY },
     ];
     const res = await createReadFileTool({ workspaceRoot: root, contextProbe: probe }).execute({ path: FILE, force: true });
     expect(res.isError).toBeFalsy();
-    expect(res.content).toBe(BODY);
+    expect(res.content).toBe(NUMBERED_BODY);
   });
 
   it("no probe injected → never elides (default wiring unchanged)", async () => {
     await seed();
     const res = await createReadFileTool({ workspaceRoot: root }).execute({ path: FILE });
-    expect(res.content).toBe(BODY);
+    expect(res.content).toBe(NUMBERED_BODY);
   });
 
   it("compaction stubbing the old copy breaks presence → full content returns", async () => {
@@ -154,7 +164,7 @@ describe("read_file zero-repeat elision (B1)", () => {
       { role: "tool", toolCallId: "c1", name: "read_file", content: "[compacted tool_result c1: THE-CONTENT-SENTINEL…]" },
     ];
     const res = await createReadFileTool({ workspaceRoot: root, contextProbe: probe }).execute({ path: FILE });
-    expect(res.content).toBe(BODY);
+    expect(res.content).toBe(NUMBERED_BODY);
   });
 
   it("a re-read of a truncated window elides on the window bytes (zero repeat)", async () => {

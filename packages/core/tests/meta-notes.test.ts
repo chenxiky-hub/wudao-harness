@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runAgentLoop, createReadFileTool } from "../src/index.js";
+import { runAgentLoop, createReadFileTool, addLineNumbers } from "../src/index.js";
 import type { AgentMessage, AgentState, AssistantMessage, LoopEvent, ModelClient, ModelInput, Terminal, Tool } from "../src/index.js";
 
 let root: string;
@@ -84,7 +84,7 @@ describe("MetaNote channel", () => {
     expect(call2.length).toBe(3);
     // The PERSISTED transcript keeps the ORIGINAL tool_result bytes.
     const persisted = state.messages.find((m) => m.role === "tool");
-    expect(persisted?.content).toBe("hello world\n");
+    expect(persisted?.content).toBe(addLineNumbers("hello world", 1));
     expect(JSON.stringify(state.messages)).not.toContain("system_note");
     // Observability: exactly one meta_note event, on the tool_result channel.
     const metaEvents = events.filter((e): e is Extract<LoopEvent, { type: "meta_note" }> => e.type === "meta_note");

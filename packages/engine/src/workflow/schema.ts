@@ -26,7 +26,9 @@ export type WorkflowParseResult =
   | { valid: false; errors: string[] };
 
 // Default step scope when allowTools is absent: read-only exploration only.
-export const DEFAULT_STEP_TOOLS: readonly string[] = ["read_file", "glob", "grep"];
+// 2026-12-28 上下文收集弧 5：+list_dir（M24：步骤工具数组字节变化 = 一次性
+// 跨版本冷轮，cold turn expected；会话内冻结）。
+export const DEFAULT_STEP_TOOLS: readonly string[] = ["read_file", "glob", "grep", "list_dir"];
 
 const STEP_ID_RE = /^[a-z0-9-]+$/;
 // {{step.<id>.output}} — no inner whitespace, exactly this shape.

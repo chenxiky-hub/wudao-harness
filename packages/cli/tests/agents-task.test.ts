@@ -83,7 +83,7 @@ function stubTool(name: string): Tool {
 }
 
 const ALL_TOOLS: readonly Tool[] = [
-  stubTool("read_file"), stubTool("glob"), stubTool("grep"),
+  stubTool("read_file"), stubTool("glob"), stubTool("grep"), stubTool("list_dir"),
   stubTool("write_file"), stubTool("edit"), stubTool("shell"), stubTool("todo_write"),
 ];
 
@@ -171,7 +171,7 @@ describe("task tool — roles and roster", () => {
     // Request shape: consultant identity + read-only tools.
     const child = model.inputs[0]!;
     expect(child.systemPrompt).toContain("consultant");
-    expect(child.tools.map((t) => t.name).sort()).toEqual(["glob", "grep", "read_file"]);
+    expect(child.tools.map((t) => t.name).sort()).toEqual(["glob", "grep", "list_dir", "read_file"]);
     expect(child.messages).toEqual([{ role: "user", content: "weigh options" }]);
   });
 

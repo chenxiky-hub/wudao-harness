@@ -20,8 +20,16 @@ import { createTaskTool } from "../src/tools/task.js";
  *  must be legible to the model or it shells out to git instead). 139 D12:
  *  +150 for edit's NFC/NFD sentence (a model that wrote decomposed accents
  *  must know the match ladder forgives it — otherwise it assumes strict
- *  bytes and burns a round-trip re-reading the file). */
-const TOTAL_DESCRIPTION_BUDGET_CHARS = 4_650;
+ *  bytes and burns a round-trip re-reading the file). 2026-12-28 上下文收集弧：
+ *  +523 for grep 的参数面描述（path/glob/output_mode/context/case_insensitive/head_limit + 截断提示；
+ *  实测 grep 描述 415→938，六工具总和 4648→5171，预算 5171+50=5221）。
+ * 2026-12-28 上下文收集弧 2：+88 for glob 的 path 参数与截断提示描述
+ *  （实测 glob 描述 482→570，六工具总和 5171→5259，预算 5259+50=5309）。
+ * 2026-12-28 上下文收集弧 4：+89 for read_file 的行号与并行读描述
+ *  （实测 read_file 描述 939→1028，六工具总和 5259→5348，预算 5348+50=5398）。
+ *  M24 declaration — tool description bytes change = ONE cross-version cold
+ *  turn (cold turn expected); frozen within a session. */
+const TOTAL_DESCRIPTION_BUDGET_CHARS = 5_398;
 
 describe("tool description audit budget (M53 §5)", () => {
   const tools = [

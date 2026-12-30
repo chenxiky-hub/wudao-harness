@@ -54,7 +54,7 @@ describe("glob output cap", () => {
 describe("grep output cap", () => {
   it("keeps the 100-hit cap and caps bytes on huge lines", async () => {
     await writeFile(join(root, "wide.txt"), Array.from({ length: 150 }, (_, i) => `L${i} ${"y".repeat(400)}`).join("\n"), "utf8");
-    const res = await createGrepTool({ workspaceRoot: root }).execute({ pattern: "L\\d+" });
+    const res = await createGrepTool({ workspaceRoot: root }).execute({ pattern: "L\\d+", output_mode: "content" });
     const hits = res.content.split("\n").filter((l) => l.startsWith("wide.txt:"));
     expect(hits.length).toBeLessThanOrEqual(100);
     expect(res.content.length).toBeLessThanOrEqual(50 * 1024 + 200);

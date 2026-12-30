@@ -11,7 +11,7 @@ import {
   freshnessError,
   SNAPSHOT_CAP_BYTES,
 } from "../src/tools/read-state.js";
-import { createReadFileTool } from "../src/tools/read-file.js";
+import { createReadFileTool, addLineNumbers } from "../src/tools/read-file.js";
 import { createWriteFileTool } from "../src/tools/write-file.js";
 import { createEditTool } from "../src/tools/edit.js";
 
@@ -115,7 +115,7 @@ describe("read_file records the session's view", () => {
     });
     const first = await read.execute({ path: "a.txt" });
     expect(first.isError).toBeFalsy();
-    inContext = "l1\nl2\n";
+    inContext = addLineNumbers("l1\nl2", 1);
     const elided = await read.execute({ path: "a.txt" });
     expect(elided.content).toContain("[elided]");
     expect(table.get(p)).toBeDefined();

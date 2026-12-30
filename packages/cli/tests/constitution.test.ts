@@ -403,8 +403,13 @@ describe("buildToolSet constitution_suggest registration", () => {
     // the coding-group tail (fixed tail positions) — the order pin was
     // stale-red on main after ω99-57 and is re-pinned to current reality:
     // still append-only, every earlier tool keeps its index.
-    expect(without.slice(0, 14)).toEqual([
-      "read_file", "glob", "grep", "write_file", "edit", "shell",
+    // 2026-12-28 上下文收集弧 5：演进：list_dir 插在 grep 之后（readOnlyTools
+    // 顺序 [glob, grep, list_dir] → 主工具序 read_file, glob, grep, list_dir,
+    // write_file, …）——本段与 defer 尾整体顺移一位，同 ω99-123/… re-pin 先例；
+    // append-only 语义让位于 readOnlyTools 的固定插入位，既有工具的索引仅整体
+    // 顺移一位。
+    expect(without.slice(0, 15)).toEqual([
+      "read_file", "glob", "grep", "list_dir", "write_file", "edit", "shell",
       "todo_write", "sleep", "notebook", "message_parent", "message_child",
       "run_script", "python_kernel", "web_fetch",
     ]);
@@ -481,7 +486,7 @@ describe("buildToolSet constitution_suggest registration", () => {
     // ——新槽位=跨版本一次性冷点，M24 声明见 core/tools/python-kernel.ts）
     // ——本段与 defer 尾整体顺移一位，同 ω99-123/…/263 re-pin 先例；
     // append-only，既有工具索引零变。
-    expect(without.slice(14, 45)).toEqual([
+    expect(without.slice(15, 46)).toEqual([
       "make_xlsx", "make_pptx", "make_docx",
       "screen_capture", "computer_type", "computer_key", "computer_click", "app_activate", "app_list",
       "computer_scroll", "computer_drag",

@@ -3,6 +3,19 @@
 // order BuiltIn < Workspace; a workspace file with a builtin's id shadows it
 // and the shadowing is REPORTED, never silent). Pure types + a loader — no
 // provider knowledge lives here.
+//
+// 2026-12-28 上下文收集弧 5：M24 declaration — the read-only builtin roles'
+// toolNames gain list_dir (general-purpose / adversarial-reviewer /
+// consultant / manager; the child tool array is a model-visible request-byte
+// change) = ONE cross-version cold turn (cold turn expected); frozen within
+// a session (roles resolve at spawn from the builtin table, never mid-run).
+// 2026-12-28 上下文收集弧 6：M24 declaration — general-purpose's systemPrompt
+// is rewritten (report contract: path:line + quoted evidence + explicit
+// gaps + files the caller should open) = a model-visible request-byte change
+// = ONE cross-version cold turn (cold turn expected); frozen within a session.
+// 2026-12-30 上下文收集弧最终评审 fix 2：M24 declaration — coder's toolNames
+// gain list_dir (the child tool array is a model-visible request-byte change)
+// = ONE cross-version cold turn (cold turn expected); frozen within a session.
 
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -88,16 +101,20 @@ export const BUILTIN_ROLES: Record<string, AgentRoleProfile> = {
     id: "general-purpose",
     description: "Research and answer questions (read-only tools).",
     systemPrompt: `You are a focused research sub-agent. Your context is disposable — use it aggressively.
-- READ EVERYTHING relevant to your brief: glob the area first, then read the files (you have plenty of turns; do not stop after one or two files).
-- Be concrete: every finding cites file paths (and line numbers when useful).
-- Finish with a structured report: findings ordered by importance, each with evidence. This report is ALL the caller receives — it must stand alone.`,
-    toolNames: ["read_file", "glob", "grep"],
+- Search broadly before narrowing: glob the area; grep for the key terms — output_mode "files_with_matches" first to see where something lives, then "content" with context around the hits. When a search comes up empty, try another pattern, spelling, or location before concluding it is not there. Read independent files in parallel — several read_file calls in one turn.
+- READ EVERYTHING relevant to your brief: read the files you find relevant (you have plenty of turns; do not stop after one or two files).
+- Report a map of the area: each relevant file and its role, then findings ordered by importance. Every finding cites path:line and quotes the exact snippet it rests on — the caller cannot see the files you read.
+- Say explicitly what you could NOT check. An unmarked gap is a false clean bill.
+- Finish with the files the caller should open before changing anything. This report is ALL the caller receives — it must stand alone.`,
+    toolNames: ["read_file", "glob", "grep", "list_dir"],
   },
   coder: {
     id: "coder",
     description: "Read, write, edit, and run commands.",
     systemPrompt: "You are a focused coding sub-agent. Use tools to implement the task, then summarize what you did.",
-    toolNames: ["read_file", "write_file", "edit", "shell", "glob", "grep", "todo_write"],
+    // 最终评审 M4：coder 缺 list_dir（只读角色早已并列）——补齐目录导航，
+    // 与 general-purpose/consultant 等只读角色的工具面并列。
+    toolNames: ["read_file", "write_file", "edit", "shell", "glob", "grep", "list_dir", "todo_write"],
   },
   // M24 B2 fork mode: instead of a fresh isolated context, the child REUSES
   // the parent conversation (system prompt + FULL tool array + message
@@ -120,7 +137,7 @@ export const BUILTIN_ROLES: Record<string, AgentRoleProfile> = {
 - A worker that ends with [WORKER_REPORT] hit its budget mid-task: integrate what landed and, if the remainder is worth it, re-dispatch just that remainder with a higher budget.
 - Verify receipts against the brief, not against worker optimism: a claim without evidence is an open item.
 - Finish with your integrated report: what was dispatched, what each worker returned (key findings verbatim), and what remains open. Your report is ALL the caller receives.`,
-    toolNames: ["task", "todo_write", "read_file", "glob", "grep"],
+    toolNames: ["task", "todo_write", "read_file", "glob", "grep", "list_dir"],
   },
   "adversarial-reviewer": {
     id: "adversarial-reviewer",
@@ -131,7 +148,7 @@ export const BUILTIN_ROLES: Record<string, AgentRoleProfile> = {
 - Every finding states: severity, file path (and line when useful), and the concrete failure it causes. No finding without evidence.
 - Say explicitly what you could NOT check (no tests executed, no access to X). An unmarked gap is a false clean bill.
 - Finish with a verdict — approve / approve-with-changes / reject — and findings ordered by severity. Your report is ALL the caller receives.`,
-    toolNames: ["read_file", "glob", "grep"],
+    toolNames: ["read_file", "glob", "grep", "list_dir"],
   },
   consultant: {
     id: "consultant",
@@ -142,7 +159,7 @@ export const BUILTIN_ROLES: Record<string, AgentRoleProfile> = {
 - Ground every claim: read the relevant code and docs with your read-only tools and cite file paths. Speculation must be labeled as speculation.
 - You have no agenda: if the honest answer is "the premise is wrong" or "not enough information to decide", say exactly that and what would settle it.
 - Finish with a crisp recommendation: the answer, why, what you would do next, and the main risk with it. Your report is ALL the caller receives.`,
-    toolNames: ["read_file", "glob", "grep"],
+    toolNames: ["read_file", "glob", "grep", "list_dir"],
   },
 };
 

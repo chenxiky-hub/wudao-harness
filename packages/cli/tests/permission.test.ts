@@ -703,6 +703,94 @@ describe("recordAskRules — 夜移 009: the `a` answer's session rule gets rece
 // trivially bypassed (env vars, base64); the reliable surface is the path tools.
 // ---------------------------------------------------------------------------
 
+describe("credentialMaterialPath — 最终评审 C1: directory readers + glob filter", () => {
+  it("directory readers (grep/list_dir/glob) hit when path NAMES the credential directory", () => {
+    for (const tool of ["grep", "list_dir", "glob"] as const) {
+      expect(decideRichPermission({ mode: "auto", toolName: tool, input: { path: ".ssh" } }), `${tool} .ssh`).toBe("ask");
+      expect(decideRichPermission({ mode: "auto", toolName: tool, input: { path: "deploy/.ssh" } }), `${tool} deploy/.ssh`).toBe("ask");
+      expect(decideRichPermission({ mode: "auto", toolName: tool, input: { path: ".gnupg" } }), `${tool} .gnupg`).toBe("ask");
+      expect(decideRichPermission({ mode: "auto", toolName: tool, input: { path: ".aws" } }), `${tool} .aws`).toBe("ask");
+      expect(decideRichPermission({ mode: "auto", toolName: tool, input: { path: "infra/.kube" } }), `${tool} infra/.kube`).toBe("ask");
+      expect(decideRichPermission({ mode: "auto", toolName: tool, input: { path: ".aws/credentials" } }), `${tool} file seg`).toBe("ask");
+    }
+  });
+  it("grep glob filter naming credential material asks too (glob key is a read path)", () => {
+    for (const g of [".ssh/**", "**/.ssh/**", ".aws/credentials", "deploy/.ssh/*", ".gnupg/**", ".kube/config", ".wudao/.credentials.yaml"]) {
+      expect(credentialMaterialPath("grep", { pattern: "x", glob: g }), g).toBeDefined();
+      expect(decideRichPermission({ mode: "auto", toolName: "grep", input: { pattern: "x", glob: g } }), g).toBe("ask");
+    }
+    // Ordinary globs stay untouched.
+    for (const g of ["*.ts", "src/**/*.ts", "docs/*.md"]) {
+      expect(credentialMaterialPath("grep", { pattern: "x", glob: g }), g).toBeUndefined();
+    }
+  });
+  it("glob pattern naming a credential directory asks too (pattern reaches the files)", () => {
+    for (const p of [".ssh/**", "**/.ssh/*", ".aws/**", "deploy/.ssh/**", ".gnupg/*"]) {
+      expect(credentialMaterialPath("glob", { pattern: p }), p).toBeDefined();
+      expect(decideRichPermission({ mode: "auto", toolName: "glob", input: { pattern: p } }), p).toBe("ask");
+    }
+    for (const p of ["**/*.ts", "src/**/*.ts", "**/*.md"]) {
+      expect(credentialMaterialPath("glob", { pattern: p }), p).toBeUndefined();
+    }
+  });
+  it("a plain directory read (src) stays allowed; sibling-name prose does not false-positive", () => {
+    expect(decideRichPermission({ mode: "auto", toolName: "grep", input: { pattern: "x", path: "src" } }))
+      .toEqual({ behavior: "allow" });
+    expect(credentialMaterialPath("grep", { pattern: "x", path: "src" })).toBeUndefined();
+    expect(credentialMaterialPath("list_dir", { path: "notes" })).toBeUndefined();
+    expect(credentialMaterialPath("grep", { pattern: "x", path: "my-ssh-notes.md" })).toBeUndefined();
+    // File tools keep the old segment semantics: a file literally named .ssh
+    // is not key material (needs something UNDER the directory).
+    expect(credentialMaterialPath("read_file", { path: "notes/.ssh" })).toBeUndefined();
+    expect(credentialMaterialPath("read_file", { path: "deploy/.ssh" })).toBeUndefined();
+  });
+  it("fix 2: .wudao is the runtime dir, NOT a credential directory — only its exact credential file asks", () => {
+    // Reverse controls: the .wudao tree is ordinary (glob's own description
+    // teaches `.wudao/**` as an example) — must stay allowed.
+    expect(decideRichPermission({ mode: "auto", toolName: "grep", input: { pattern: "x", path: ".wudao/plan.md" } }))
+      .toEqual({ behavior: "allow" });
+    expect(decideRichPermission({ mode: "auto", toolName: "grep", input: { pattern: "x", path: ".wudao/skills" } }))
+      .toEqual({ behavior: "allow" });
+    expect(decideRichPermission({ mode: "auto", toolName: "glob", input: { pattern: ".wudao/**" } }))
+      .toEqual({ behavior: "allow" });
+    expect(decideRichPermission({ mode: "auto", toolName: "list_dir", input: { path: ".wudao" } }))
+      .toEqual({ behavior: "allow" });
+    expect(decideRichPermission({ mode: "auto", toolName: "list_dir", input: { path: ".wudao/agents" } }))
+      .toEqual({ behavior: "allow" });
+    // The exact credential file inside .wudao still asks (exact file segment).
+    expect(decideRichPermission({ mode: "auto", toolName: "grep", input: { pattern: "x", path: ".wudao/.credentials.yaml" } }))
+      .toBe("ask");
+    expect(decideRichPermission({ mode: "auto", toolName: "glob", input: { pattern: ".wudao/.credentials.yaml" } }))
+      .toBe("ask");
+    expect(credentialMaterialPath("grep", { pattern: "x", glob: ".wudao/.credentials.yaml" })).toBeDefined();
+    expect(credentialMaterialPath("read_file", { path: ".wudao/.credentials.yaml" })).toBeDefined();
+  });
+  it("fix 3: split path+glob/pattern shapes are joined before matching (fail-closed)", () => {
+    // Neither half alone names the credential file — the JOINED path does.
+    for (const input of [
+      { pattern: "SECRET", path: ".wudao", glob: ".credentials.yaml", output_mode: "content" },
+      { pattern: "SECRET", path: ".wudao", glob: "**/.credentials.yaml" },
+      { pattern: "SECRET", path: ".wudao/", glob: "/.credentials.yaml" },
+    ]) {
+      expect(credentialMaterialPath("grep", input), JSON.stringify(input)).toBeDefined();
+      expect(decideRichPermission({ mode: "auto", toolName: "grep", input }), JSON.stringify(input)).toBe("ask");
+    }
+    expect(decideRichPermission({ mode: "auto", toolName: "glob", input: { path: ".wudao", pattern: ".credentials.yaml" } })).toBe("ask");
+    // Credential dirs through a split shape stay ask (already were).
+    expect(credentialMaterialPath("grep", { pattern: "x", path: ".aws", glob: "credentials" })).toBeDefined();
+    expect(credentialMaterialPath("grep", { pattern: "x", path: ".ssh", glob: "**" })).toBeDefined();
+    // Reverse controls: ordinary joined paths do NOT false-positive.
+    expect(decideRichPermission({ mode: "auto", toolName: "grep", input: { pattern: "x", path: ".wudao", glob: "*.md" } }))
+      .toEqual({ behavior: "allow" });
+    expect(decideRichPermission({ mode: "auto", toolName: "glob", input: { path: ".wudao", pattern: "**/*.md" } }))
+      .toEqual({ behavior: "allow" });
+    expect(decideRichPermission({ mode: "auto", toolName: "grep", input: { pattern: "x", path: "src", glob: "**/*.ts" } }))
+      .toEqual({ behavior: "allow" });
+    expect(decideRichPermission({ mode: "auto", toolName: "glob", input: { path: "src", pattern: "**/*.ts" } }))
+      .toEqual({ behavior: "allow" });
+  });
+});
+
 describe("credentialMaterialPath — 夜移 010: detect credential material in a tool path", () => {
   it("matches the OH-Py credential set wherever the directory sits in the path", () => {
     for (const p of [

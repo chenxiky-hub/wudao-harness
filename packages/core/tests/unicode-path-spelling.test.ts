@@ -4,14 +4,14 @@
 // 四件文件工具（read_file / write_file / edit / glob）共用候选拼写探测：
 // 原样优先；唯一存在性命中则用（绝不按权限判存在——EACCES/EISDIR 都算）；
 // 多义绝不静默选边（用原样 + 附提示）；零命中维持原错误（附「候选都试过」）。
-// grep 无路径参数（内容正则），不在作用面（盘点结论见弧报告）。
+// grep/glob/list_dir 现在也有 path 参数（2026-12-28 上下文收集弧）：三者同样走 resolveWorkspacePathProbing。
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtemp, rm, writeFile, mkdir, readFile, chmod, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFile } from "node:child_process";
 import { pathSpellingCandidates, resolveWorkspacePathProbing } from "../src/tools/workspace.js";
-import { createReadFileTool } from "../src/tools/read-file.js";
+import { createReadFileTool, addLineNumbers } from "../src/tools/read-file.js";
 import { createWriteFileTool } from "../src/tools/write-file.js";
 import { createEditTool } from "../src/tools/edit.js";
 import { createGlobTool } from "../src/tools/glob.js";
@@ -165,7 +165,7 @@ describe("read_file（活读面）", () => {
     const tool = createReadFileTool({ workspaceRoot: root });
     const res = await tool.execute({ path: `我的 报告.md` });
     expect(res.isError).toBeFalsy();
-    expect(res.content).toBe("byte exact\n");
+    expect(res.content).toBe(addLineNumbers("byte exact", 1));
   });
   it("两个候选都存在 → 原样 ENOENT 错误 + 歧义提示（不静默选边）", async () => {
     await writeFile(join(root, "x y z.md"), "a");

@@ -12,7 +12,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runAgentLoop, createReadFileTool } from "../src/index.js";
+import { runAgentLoop, createReadFileTool, addLineNumbers } from "../src/index.js";
 import type { AgentMessage, AgentState, AssistantMessage, LoopEvent, ModelClient, ModelInput, ModelUsage, Terminal, Tool } from "../src/index.js";
 
 let root: string;
@@ -93,7 +93,7 @@ describe("ω99-28 — the meta-note tail revert declares its cache cost", () => 
     const c1of2 = toolMsg(call2, "c1");
     const c1of3 = toolMsg(call3, "c1");
     expect(c1of2?.content).toContain("<system_note>");
-    expect(c1of3?.content).toBe("hello world\n"); // reverted to the original
+    expect(c1of3?.content).toBe(addLineNumbers("hello world", 1)); // reverted to the original
     const idx2 = call2.messages.indexOf(c1of2!);
     const idx3 = call3.messages.indexOf(c1of3!);
     expect(call2.messages.slice(0, idx2)).toEqual(call3.messages.slice(0, idx3)); // prefix identical

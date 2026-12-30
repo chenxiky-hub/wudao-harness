@@ -99,7 +99,10 @@ export const META_TOOLS = new Set(["ask_user", "todo_write"]);
 // 直系同族：harness 运行时数据，无用户文件、无屏幕、无网络)。Its siblings
 // stay OUT: shell_start spawns a process (shell 同款 ask 姿势——fail-closed
 // 未知工具分支) and shell_stop kills one (a mutation the human sees)。
-export const READ_TOOLS = new Set(["read_file", "glob", "grep", "todo_write", "ask_user", "load_tools", "monitor_list", "monitor_read", "discover_skills", "lsp", "schedule_list", "search_history", "note_read", "context_remaining", "shell_read", ...DOC_SUITE_READ_TOOLS]);
+// 2026-12-28 上下文收集弧 5：list_dir joins the read class — one directory's
+// entries under the workspace root (resolveWorkspacePathProbing, the read_file
+// domain); it never joins DEFAULT_ASK_TOOLS and plan mode must allow it.
+export const READ_TOOLS = new Set(["read_file", "glob", "grep", "list_dir", "todo_write", "ask_user", "load_tools", "monitor_list", "monitor_read", "discover_skills", "lsp", "schedule_list", "search_history", "note_read", "context_remaining", "shell_read", ...DOC_SUITE_READ_TOOLS]);
 
 // M58 §C#1: the file-edit class — the builtin tools that modify user files by
 // path. workspace auto-allows this set (joined by READ_TOOLS); patch/

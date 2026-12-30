@@ -32,3 +32,28 @@ export function credentialSegmentHit(p: string): string | undefined {
   }
   return undefined;
 }
+
+/** 终审 C1 — 目录型 reader（grep / list_dir / glob）读的是「目录之下的一切」：
+ *  路径**以目录段结尾**（`path: ".ssh"` / `deploy/.ssh`）就已把整棵凭据树
+ *  交出去。因此对这些工具，目录段本身算命中：
+ *    · CREDENTIAL_DIR_SEGMENTS（.ssh/.gnupg），
+ *    · 云/kube 凭据文件的父目录（`.aws` / `.kube`——读 `.aws` 目录即可读
+ *      `.aws/credentials`）。
+ *  fix 2：`.wudao` **不是**凭据目录——它是会话运行时目录（plan.md、skills、
+ *  agents…），glob 工具描述自己就拿 `.wudao/**` 当范例。`.wudao` 只按精确
+ *  文件段命中（`.wudao/.credentials.yaml`，由 credentialSegmentHit 覆盖）。
+ *  文件工具（read_file 等）语义不变：`path: "notes/.ssh"` 仍是一个叫 .ssh
+ *  的文件——那走 credentialSegmentHit，不经过本函数。
+ *  glob 形态的通配串（`.ssh` 通配方、任意深度、`.aws` 通配方）同样命中：
+ *  以段开头 / 段嵌在中间 / 等于段 三个判式对含通配符的串成立；而文件段
+ *  `.aws/credentials` 仍由 credentialSegmentHit 的 includes 尾部匹配覆盖。 */
+const CREDENTIAL_FILE_PARENT_DIRS: readonly string[] = [".aws", ".kube"];
+
+export function credentialDirHit(p: string): string | undefined {
+  const direct = credentialSegmentHit(p);
+  if (direct !== undefined) return direct;
+  for (const seg of [...CREDENTIAL_DIR_SEGMENTS, ...CREDENTIAL_FILE_PARENT_DIRS]) {
+    if (p === seg || p.startsWith(`${seg}/`) || p.includes(`/${seg}/`) || p.endsWith(`/${seg}`)) return p;
+  }
+  return undefined;
+}

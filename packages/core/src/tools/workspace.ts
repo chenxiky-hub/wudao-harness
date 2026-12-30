@@ -173,16 +173,15 @@ export async function resolveWorkspacePathProbing(workspaceRoot: string, inputPa
   return { ok: true, path: { absPath: direct.absPath, probed: variants } };
 }
 
-// Recursively list regular files under root as paths RELATIVE to root.
-// Skips node_modules and dotfile entries. Used by glob/grep.
-// ω99-30 (F): `dotDirsAllowed` — the pattern-is-intent seam. A dot entry is
-// listed (and a dot directory descended into) ONLY when its name is
-// explicitly allow-listed by the caller; glob derives that set from the
-// literal dot segments the pattern NAMES (`.wudao/**` enters .wudao — an
-// implicit `**/*` names nothing, so the default face is unchanged, byte for
-// byte). Absent/empty set = today's behavior; node_modules stays
-// unconditionally skipped no matter what the set says.
-export async function listWorkspaceFiles(root: string, dotDirsAllowed?: ReadonlySet<string>): Promise<string[]> {
+/** Walk files under `startDir`, returning posix paths RELATIVE TO `root`
+ *  (which must be an absolute path that contains `startDir`). Skips
+ *  node_modules and dot entries unless named in `dotDirsAllowed` — the same
+ *  rule listWorkspaceFiles always had. */
+export async function walkWorkspaceFiles(
+  root: string,
+  startDir: string,
+  dotDirsAllowed?: ReadonlySet<string>,
+): Promise<string[]> {
   const out: string[] = [];
   async function walk(dir: string): Promise<void> {
     let entries: import("node:fs").Dirent[];
@@ -199,6 +198,19 @@ export async function listWorkspaceFiles(root: string, dotDirsAllowed?: Readonly
       else if (entry.isFile()) out.push(full.slice(root.length + 1));
     }
   }
-  await walk(root);
+  await walk(startDir);
   return out;
+}
+
+// Recursively list regular files under root as paths RELATIVE to root.
+// Skips node_modules and dotfile entries. Used by glob/grep.
+// ω99-30 (F): `dotDirsAllowed` — the pattern-is-intent seam. A dot entry is
+// listed (and a dot directory descended into) ONLY when its name is
+// explicitly allow-listed by the caller; glob derives that set from the
+// literal dot segments the pattern NAMES (`.wudao/**` enters .wudao — an
+// implicit `**/*` names nothing, so the default face is unchanged, byte for
+// byte). Absent/empty set = today's behavior; node_modules stays
+// unconditionally skipped no matter what the set says.
+export async function listWorkspaceFiles(root: string, dotDirsAllowed?: ReadonlySet<string>): Promise<string[]> {
+  return walkWorkspaceFiles(root, root, dotDirsAllowed);
 }

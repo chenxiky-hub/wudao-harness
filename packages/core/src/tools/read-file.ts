@@ -16,7 +16,7 @@ const MAX_BYTES = 50 * 1024;
 // 137 B3 (rev reads): `git show <rev>:./<rel>` blob cap. The child gets 4x
 // headroom so a merely-over-cap blob still arrives whole and the cut below
 // (line boundary + marker) is the deterministic one; the windowed result then
-// flows through the SAME readTextWindow ladder as a live read.
+// flows through the SAME readNumberedWindow/render ladder as a live read.
 const REV_BLOB_CAP_BYTES = 2 * 1024 * 1024;
 const REV_TIMEOUT_MS = 15_000;
 
@@ -108,15 +108,21 @@ function mapGitShowError(stderr: string, rev: string, relPath: string): string {
   return first === "" ? "git show failed" : first;
 }
 
-/** The read window read_file serves — shared verbatim by the CLI's @-mention
- *  expansion (M34 §2), so a mention carries exactly what a read_file of the
- *  same file would: first `limitLines ?? 2000` lines / 50KB (whichever fires
- *  first), verbatim whole content when it fits, and the same paging hint on
- *  truncation. Pure. */
-export function readTextWindow(content: string, offsetLine?: number, limitLines?: number): string {
-  // Empty file: nothing to page — return it verbatim.
-  if (content === "") return content;
+/** CC Read line format: `${num.padStart(6)}→${line}`. */
+export function addLineNumbers(text: string, startLine: number): string {
+  return text
+    .split("\n")
+    .map((line, i) => `${String(startLine + i).padStart(6, " ")}→${line}`)
+    .join("\n");
+}
 
+interface ReadWindowParts {
+  readonly lines: readonly string[];
+  readonly startLine: number;
+  readonly trailer: string;
+}
+
+function readWindowParts(content: string, offsetLine?: number, limitLines?: number): ReadWindowParts {
   // Pagination: split without the trailing "" a final newline produces.
   const all = content.split("\n");
   if (all.length > 0 && all[all.length - 1] === "") all.pop();
@@ -141,16 +147,36 @@ export function readTextWindow(content: string, offsetLine?: number, limitLines?
 
   const window = all.slice(start, start + taken);
   const remainingLines = totalLines - (start + taken);
-  if (remainingLines <= 0) {
-    // Full remainder: return it VERBATIM when it is the whole file, so
-    // small-file reads stay byte-identical to the pre-pagination tool.
-    return start === 0 && taken === totalLines ? content : window.join("\n");
-  }
+  if (remainingLines <= 0) return { lines: window, startLine: start + 1, trailer: "" };
   const remainderBytes = all
     .slice(start + taken)
     .reduce((n, l) => n + l.length + 1, 0);
   const kb = Math.round((remainderBytes / 1024) * 10) / 10;
-  return `${window.join("\n")}\n… (${remainingLines} more line${remainingLines === 1 ? "" : "s"} / ${kb} more KB — call again with offset=${start + taken + 1})`;
+  const trailer = `\n… (${remainingLines} more line${remainingLines === 1 ? "" : "s"} / ${kb} more KB — call again with offset=${start + taken + 1})`;
+  return { lines: window, startLine: start + 1, trailer };
+}
+
+/** The raw read window — shared verbatim by the CLI's @-mention expansion
+ *  (M34 §2): first `limitLines ?? 2000` lines / 50KB (whichever fires first),
+ *  verbatim whole content when it fits, and the same paging hint on
+ *  truncation. Raw (un-numbered) on purpose — mentions want the file text.
+ *  The read_file TOOL renders through readNumberedWindow (CC Read line
+ *  numbers). Pure. */
+export function readTextWindow(content: string, offsetLine?: number, limitLines?: number): string {
+  // Empty file: nothing to page — return it verbatim.
+  if (content === "") return content;
+  const all = content.split("\n");
+  if (all.length > 0 && all[all.length - 1] === "") all.pop();
+  const p = readWindowParts(content, offsetLine, limitLines);
+  const wholeFile = (offsetLine === undefined || offsetLine === 1) && p.lines.length === all.length;
+  return wholeFile ? content : p.lines.join("\n") + p.trailer;
+}
+
+/** Numbered rendering — the read_file tool's model-visible output. */
+export function readNumberedWindow(content: string, offsetLine?: number, limitLines?: number): string {
+  if (content === "") return content;
+  const p = readWindowParts(content, offsetLine, limitLines);
+  return addLineNumbers(p.lines.join("\n"), p.startLine) + p.trailer;
 }
 
 export function createReadFileTool(options?: {
@@ -173,12 +199,17 @@ export function createReadFileTool(options?: {
   return buildTool({
     name: "read_file",
     promptSnippet: "read a file's exact content",
+    // 2026-12-28 上下文收集弧 4：M24 declaration — tool description bytes
+    // change (read_file 939→1028: +行号句) + promptGuidelines 进系统提示词
+    // Tool usage 节 (并行读句) = ONE cross-version cold turn (cold turn
+    // expected); frozen within a session.
     promptGuidelines: [
       "Read a file before editing it, or when you need its exact bytes.",
       "Page large files with offset/limit instead of re-reading from the top.",
+      "When several independent files matter, read them in the same turn (parallel calls).",
     ],
     description:
-      "Read a file as UTF-8 text. By default returns the first 2000 lines (or 50KB) — when the result is truncated it ends with a hint like '… (N more lines / M more KB — call again with offset=<next>)'. Use offset (1-based line number) and limit (line count) to page through larger files. Re-reading content you already have returns a short '[elided]' stub — pass force=true to re-read it anyway (e.g. when the file changed). " +
+      "Read a file as UTF-8 text. Every line is returned as '<1-based line number>→<text>' (line numbers start at offset). By default returns the first 2000 lines (or 50KB) — when the result is truncated it ends with a hint like '… (N more lines / M more KB — call again with offset=<next>)'. Use offset (1-based line number) and limit (line count) to page through larger files. Re-reading content you already have returns a short '[elided]' stub — pass force=true to re-read it anyway (e.g. when the file changed). " +
       "Pass rev (a git branch/tag/SHA) to read the file as of that revision instead of the working tree — no checkout; requires a git repo. " +
       "Example: {path: 'src/config.ts'} for a first look; {path: 'debug.log', offset: 1200, limit: 100} to page deep into a long file; {path: 'src/config.ts', rev: 'HEAD~1'} to see the previous version. " +
       "Do NOT use read_file to test whether a file exists (glob is cheaper), and do NOT re-read bytes an '[elided]' stub says you already have — force=true is only for content that changed on disk.",
@@ -243,12 +274,12 @@ export function createReadFileTool(options?: {
           // poison) the edit/write freshness gate.
           // Discipline ④: NO zero-repeat elision — the stub says "unchanged",
           // which misleads for a historical window; a rev read always
-          // returns the full window. Pagination (readTextWindow) is shared
-          // verbatim with live reads.
+          // returns the full window. Numbered rendering (readNumberedWindow)
+          // is shared verbatim with live reads.
           if (blob.content === "") return { content: pathNote !== undefined ? `[path note: ${pathNote}]` : blob.content, provenance: "user-file" };
           let out: string;
           try {
-            out = readTextWindow(blob.content, offsetLine, limitLines);
+            out = readNumberedWindow(blob.content, offsetLine, limitLines);
           } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
             return { content: `read_file failed: ${message}`, isError: true };
@@ -285,7 +316,7 @@ export function createReadFileTool(options?: {
         // Pagination: split without the trailing "" a final newline produces.
         let out: string;
         try {
-          out = readTextWindow(content, offsetLine, limitLines);
+          out = readNumberedWindow(content, offsetLine, limitLines);
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           return { content: `read_file failed: ${message}`, isError: true };

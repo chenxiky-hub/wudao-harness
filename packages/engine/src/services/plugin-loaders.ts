@@ -201,7 +201,7 @@ const CC_TOOL_ALIASES: Readonly<Record<string, string>> = {
 };
 
 const NATIVE_AGENT_TOOL_NAMES: ReadonlySet<string> = new Set([
-  "read_file", "write_file", "edit", "shell", "glob", "grep", "todo_write",
+  "read_file", "write_file", "edit", "shell", "glob", "grep", "list_dir", "todo_write",
   "task", "agent_await", "agent_status", "agent_cancel", "load_tools", "ask_user",
 ]);
 

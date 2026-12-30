@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { parseTodoBoard, nodeKey, createProjectionDriver, todoProjection } from "@wudao-org/core";
 import type { AgentMessage, PermissionDecision } from "@wudao-org/core";
 
-/** Tools a plan run may use: the read-only lane (read/glob/grep/agent_status)
+/** Tools a plan run may use: the read-only lane (read/glob/grep/list_dir/agent_status)
  *  plus todo_write (the plan IS the board — todo_write writes only the
  *  harness's own .wudao/plan.md, never user code) and ask_user (asking IS the
  *  review loop's raw material). Everything else — write_file/edit/shell/
@@ -16,6 +16,7 @@ export const PLAN_MODE_TOOLS: ReadonlySet<string> = new Set([
   "read_file",
   "glob",
   "grep",
+  "list_dir",
   "agent_status",
   "todo_write",
   "ask_user",
@@ -30,13 +31,16 @@ export function planModeDenied(toolName: string): PermissionDecision | undefined
 }
 
 /** The plan-run user message: goal + the read-only contract + the structured
- *  plan shape (goal/steps/risks/verification) as a todo_write board. */
+ *  plan shape (goal/steps/risks/verification) as a todo_write board.
+ *  2026-12-28 上下文收集弧 5：M24 declaration — the read-only tool list in
+ *  the prompt gains list_dir = ONE cross-version cold turn (cold turn
+ *  expected); frozen within a session (plan prompts are per-run user text). */
 export function buildPlanPrompt(goal: string): string {
   return [
     "<plan-request>",
     `Plan mode — read-only until approved. Goal: ${goal}`,
     "",
-    "Explore the workspace with the read-only tools (read_file/glob/grep), then present a structured plan as a todo board via todo_write:",
+    "Explore the workspace with the read-only tools (read_file/glob/grep/list_dir), then present a structured plan as a todo board via todo_write:",
     "- cover goal, steps, risks, and verification",
     "- every step is one board item, all items pending (no item in_progress — execution happens only after the user approves)",
     "Then answer with a short plan summary. Do not write or modify files, run commands, or spawn subagents — those are denied in this run.",

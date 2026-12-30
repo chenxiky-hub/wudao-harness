@@ -14,6 +14,7 @@ import {
 } from "../src/prompt.js";
 import { buildToolSet } from "../src/tools.js";
 import { renderToolGuideSection } from "@wudao-org/core";
+import { BUILTIN_ROLES, createAgentsTaskTool, createSessionRegistry } from "../src/agents/index.js";
 
 // 生产工具集本身（渲染 Tool usage 节的唯一来源——不再有硬编码兜底）。
 const PROD_TOOLS = buildToolSet({ workspaceRoot: "/tmp/ws", model: "stub" } as never);
@@ -121,6 +122,40 @@ describe("buildSystemPrompt — todo_write timing rules in the tool section (M26
     // 再携带它，而 Code changes 携带。
     expect(TASK_DISCIPLINE_SECTION).not.toContain("explore (glob/grep/read_file)");
     expect(TASK_DISCIPLINE_SECTION).toContain('short confirmation (e.g. "ok", "yes", "要", "继续")');
+  });
+});
+
+describe("context-gathering discipline (2026-12-28 arc)", () => {
+  it("task discipline teaches read-before-act, dependencies, parallel reads, map-not-territory, and re-read after compaction", () => {
+    expect(TASK_DISCIPLINE_SECTION).toContain("Understand before you act: do not propose or make changes to code you have not read");
+    expect(TASK_DISCIPLINE_SECTION).toContain("Read what the change depends on");
+    expect(TASK_DISCIPLINE_SECTION).toContain("parallel read_file calls");
+    expect(TASK_DISCIPLINE_SECTION).toContain("map, not the territory");
+    expect(TASK_DISCIPLINE_SECTION).toContain("the summary is a pointer, not the record");
+    expect(TASK_DISCIPLINE_SECTION).not.toContain("Do not read everything yourself when a survey can be delegated");
+    expect(TASK_DISCIPLINE_SECTION).not.toContain("Read source material yourself only when");
+    expect(TASK_DISCIPLINE_SECTION).not.toContain("do not resume direct file reading");
+    expect(buildSystemPrompt("/tmp/ws")).toContain("# Task discipline (understand before you act — delegate for breadth, read for depth)");
+  });
+  it("general-purpose subagent prompt requires path:line + quoted evidence + explicit gaps", () => {
+    const p = BUILTIN_ROLES.get("general-purpose")!.systemPrompt!;
+    expect(p).toContain("path:line");
+    expect(p).toContain("quotes the exact snippet");
+    expect(p).toContain("could NOT check");
+    expect(p).toContain("files the caller should open before changing anything");
+  });
+  it("task tool guidelines say reports are a map, not evidence", () => {
+    const task = createAgentsTaskTool({
+      model: { async generate() { throw new Error("unused"); } },
+      allTools: [],
+      registry: createSessionRegistry(),
+      workspaceRoot: "/tmp/ws",
+      runId: "prompt-test",
+    });
+    const text = (task.promptGuidelines ?? []).join("\n");
+    expect(text).toContain("map, not evidence");
+    expect(text).toContain("Use it for breadth");
+    expect(text).not.toContain("do not redo its work yourself");
   });
 });
 

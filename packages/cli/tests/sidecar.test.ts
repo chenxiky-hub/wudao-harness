@@ -352,7 +352,7 @@ describe("sidecarGatesTool (scope matrix)", () => {
     }
   });
   it("skips the read class and the harness meta-tools", () => {
-    for (const t of ["read_file", "glob", "grep", "todo_write", "ask_user", "load_tools", "agent_status"]) {
+    for (const t of ["read_file", "glob", "grep", "list_dir", "todo_write", "ask_user", "load_tools", "agent_status"]) {
       expect(sidecarGatesTool(t)).toBe(false);
     }
   });

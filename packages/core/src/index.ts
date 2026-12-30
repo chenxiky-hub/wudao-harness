@@ -181,7 +181,7 @@ export type {
   ToolUpdateFn, IdentifiedOutputDelta,
 } from "./tools/tool.js";
 
-export { createReadFileTool, readTextWindow } from "./tools/read-file.js";
+export { createReadFileTool, readTextWindow, addLineNumbers } from "./tools/read-file.js";
 export { resolveWorkspacePath, pathSpellingCandidates, resolveWorkspacePathProbing } from "./tools/workspace.js";
 export type { ProbedWorkspacePath, ProbedResolution } from "./tools/workspace.js";
 
@@ -352,6 +352,7 @@ export type { TurnDiffTracker, TurnDiffFile } from "./tools/turn-diff.js";
 export type { FileHistory, FileHistoryEntry } from "./tools/file-history.js";
 export { createGlobTool, globToRegex } from "./tools/glob.js";
 export { createGrepTool } from "./tools/grep.js";
+export { createListDirTool } from "./tools/list-dir.js";
 // P0-2（96 队列 #2）共享输出帽 — glob/grep 之外的有界清单渲染（如 cli 的
 // MCP resources 面）复用同一条截断纪律：整行截断 + 诚实的截断标记。
 export { capOutputLines } from "./tools/output-caps.js";

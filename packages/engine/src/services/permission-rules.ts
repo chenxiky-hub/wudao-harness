@@ -6,7 +6,7 @@
 import type { PermissionDecision } from "@wudao-org/core";
 import { globToRegex } from "@wudao-org/core";
 import { commandArityRule, commandHeadTokens, commandSegments, headHasEscalationFlags, isEnvLauncherHead } from "./permission-arity.js";
-import { credentialSegmentHit } from "./credential-segments.js";
+import { credentialDirHit, credentialSegmentHit } from "./credential-segments.js";
 import { FILE_EDIT_TOOLS, FILENAME_KEY_TOOLS } from "./permission-modes.js";
 
 /** One answer from the y/a/p/N ask menu. `session` = allow AND never ask again
@@ -167,8 +167,31 @@ export function protectedSettingsFile(toolName: string, input: Record<string, un
  *  literally named `.ssh` or prose like `my-ssh-notes` is not key material.
  *  Param-driven: any tool whose input carries a `path` is covered, so grep/
  *  glob picking up a directory param tomorrow needs no change here.
+ *  最终评审 C1：目录型 reader（grep / list_dir / glob）把目录本身当路径读
+ *  （`grep {path: ".ssh"}` 返回整棵树的命中行），所以目录段结尾也算命中
+ *  （credentialDirHit）；grep 的 `glob` 过滤键同理入检查串（`.ssh/**`、
+ *  `.aws/credentials` 经 normalizePath 后按段判）。文件工具（read_file 等）
+ *  语义不变：`path: "notes/.ssh"` 仍是一个叫 .ssh 的文件，不命中。
  *  安全审计 2026-11 C7：段表与匹配语义抽到 credential-segments.ts，与
  *  shell 的 workspace 安全只读类共用同一出处。 */
+const CREDENTIAL_DIR_READER_TOOLS: ReadonlySet<string> = new Set(["grep", "list_dir", "glob"]);
+
+/* fix 3 — split path+filter shapes: grep {path:".wudao", glob:".credentials.yaml"}
+ *  or grep {path:".wudao", glob:"<globstar>/.credentials.yaml"} and
+ *  glob {path:".wudao", pattern:".credentials.yaml"} name a credential file
+ *  ONLY when the anchor and the filter are joined — judged separately neither
+ *  string carries the full `.wudao/.credentials.yaml` segment. Returns the
+ *  joined candidate plus a wildcard-segment-stripped twin (globstar / star /
+ *  question segments dropped) so path + "<globstar>/<file>" lands on the same
+ *  segment. */
+function joinedPathFilterCandidates(path: string, filter: string): string[] {
+  const joined = normalizePath(`${path}/${filter}`);
+  const out = [joined];
+  const stripped = joined.split("/").filter((s) => !/^[*?]+$/.test(s)).join("/");
+  if (stripped !== "" && stripped !== joined) out.push(stripped);
+  return out;
+}
+
 export function credentialMaterialPath(toolName: string, input: Record<string, unknown>): string | undefined {
   if (toolName === "shell") return undefined;
   // ω99-123 fix2: make_xlsx carries its write target as `filename`, not
@@ -176,9 +199,37 @@ export function credentialMaterialPath(toolName: string, input: Record<string, u
   // ω99-124: make_pptx carries it the same way; ω99-126: make_docx too, and
   // the ternary chain is now the FILENAME_KEY_TOOLS lookup.
   const raw = FILENAME_KEY_TOOLS.has(toolName) ? input["filename"] : input["path"];
-  if (typeof raw !== "string" || raw.trim() === "") return undefined;
-  const p = normalizePath(raw).toLowerCase();
-  return credentialSegmentHit(p);
+  const candidates: string[] = [];
+  if (typeof raw === "string" && raw.trim() !== "") candidates.push(raw);
+  // C1: grep's `glob` filter reads file CONTENT under matching paths — a
+  // filter naming a credential directory (`.ssh/**`, `.aws/credentials`) is
+  // the same read as `path` naming it. Checked with the same segment matcher.
+  if (toolName === "grep") {
+    const glob = input["glob"];
+    if (typeof glob === "string" && glob.trim() !== "") {
+      candidates.push(glob);
+      // fix 3: path + glob are ONE path together — join them (fail-closed)
+      // so split shapes like {path:".wudao", glob:".credentials.yaml"} hit.
+      if (typeof raw === "string" && raw.trim() !== "") candidates.push(...joinedPathFilterCandidates(raw, glob));
+    }
+  }
+  // C1: glob's `pattern` names paths too (literalDotSegments enters a named
+  // dot dir) — a pattern naming `.ssh`/`.aws` reaches the same files.
+  if (toolName === "glob") {
+    const pattern = input["pattern"];
+    if (typeof pattern === "string" && pattern.trim() !== "") {
+      candidates.push(pattern);
+      // fix 3: glob's path anchor + pattern are ONE path together.
+      if (typeof raw === "string" && raw.trim() !== "") candidates.push(...joinedPathFilterCandidates(raw, pattern));
+    }
+  }
+  if (candidates.length === 0) return undefined;
+  const check = CREDENTIAL_DIR_READER_TOOLS.has(toolName) ? credentialDirHit : credentialSegmentHit;
+  for (const c of candidates) {
+    const hit = check(normalizePath(c).toLowerCase());
+    if (hit !== undefined) return hit;
+  }
+  return undefined;
 }
 
 /** 夜移 010: the ask-line warning when the prompted call touches credential

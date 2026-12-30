@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AssistantMessage, ModelClient, ModelInput, PermissionDecision, Tool } from "@wudao-org/core";
+import { addLineNumbers } from "@wudao-org/core";
 import { buildToolSet, deferToolsEnabled, markDeferCandidates } from "../src/tools.js";
 
 let root: string;
@@ -114,7 +115,7 @@ describe("buildToolSet M24 wiring (probe / spill / fork)", () => {
   it("contextProbe reaches read_file (repeat read elides)", async () => {
     await writeFile(join(root, "note.txt"), "PROBE-SENTINEL-7\n", "utf8");
     const seen: import("@wudao-org/core").AgentMessage[] = [
-      { role: "tool", toolCallId: "c0", name: "read_file", content: "PROBE-SENTINEL-7\n" },
+      { role: "tool", toolCallId: "c0", name: "read_file", content: addLineNumbers("PROBE-SENTINEL-7", 1) },
     ];
     const tools = buildToolSet({
       workspaceRoot: root,
@@ -128,7 +129,7 @@ describe("buildToolSet M24 wiring (probe / spill / fork)", () => {
     expect(res.content.startsWith("[elided] note.txt")).toBe(true);
     // force bypasses the elision through the same wiring.
     const forced = await toolByName(tools, "read_file").execute({ path: "note.txt", force: true });
-    expect(forced.content).toBe("PROBE-SENTINEL-7\n");
+    expect(forced.content).toBe(addLineNumbers("PROBE-SENTINEL-7", 1));
   });
 
   it("spillDir reaches shell (truncated output spills to disk)", async () => {

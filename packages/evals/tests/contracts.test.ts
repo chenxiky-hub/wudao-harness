@@ -31,8 +31,8 @@ function withoutSuite(data: ContractsData, name: string): ContractsData {
 }
 
 describe("contracts guard invariants (shipped contracts.json)", () => {
-  it("82/82: every det suite is mapped or whitelisted, no dead refs, no forbidden roots", () => {
-    expect(suiteNames.length).toBe(82);
+  it("83/83: every det suite is mapped or whitelisted, no dead refs, no forbidden roots", () => {
+    expect(suiteNames.length).toBe(83);
     expect(validateContracts(real, suiteNames)).toEqual([]);
   });
 

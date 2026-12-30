@@ -9,6 +9,7 @@ import {
   createReadFileTool,
   createGlobTool,
   createGrepTool,
+  createListDirTool,
   createWriteFileTool,
   createEditTool,
   createShellTool,
@@ -52,12 +53,17 @@ export const DEFAULT_CHILD_TURNS = KERNEL_POLICY.registry.childTurns;
 /** Default worktree-child tool set: the builtin coding tools re-rooted at the
  *  child's worktree. Frontends with session-level policy (sandbox, spill
  *  dirs) pass their own factory through AgentsTooling. ω99-57: the global
- *  mail tool joins (context-free — the sender is derived at run time). */
+ *  mail tool joins (context-free — the sender is derived at run time).
+ *  2026-12-28 上下文收集弧 5：M24 declaration — the child tool set gains
+ *  list_dir and grep switches to the production rg backend (definition bytes
+ *  unchanged) = ALSO ONE cross-version cold turn (cold turn expected);
+ *  frozen within a session. */
 export function defaultChildToolsFor(root: string): readonly Tool[] {
   return [
     createReadFileTool({ workspaceRoot: root }),
     createGlobTool({ workspaceRoot: root }),
-    createGrepTool({ workspaceRoot: root }),
+    createGrepTool({ workspaceRoot: root, preferRipgrep: true }),
+    createListDirTool({ workspaceRoot: root }),
     createWriteFileTool({ workspaceRoot: root }),
     createEditTool({ workspaceRoot: root }),
     createShellTool({ workspaceRoot: root }),
